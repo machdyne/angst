@@ -1,0 +1,21 @@
+# Copyright (c) 2026 Lone Dynamics Corporation. All rights reserved.
+# Angst is released under the LDOL; see LICENSE.md.
+#
+# Angst on the Machdyne Zwölf LS20 module (iCE40LP384-SG32), for testing.
+# 48 MHz oscillator on pin 30 (FWIN = 0, the reset value: no configuration
+# needed). Build with:  make bit BOARD=ls20
+#
+# The LS20 has four GPIOs, so I2C is not available: SCL/SDA are placed on
+# unconnected pads with the FPGA's internal pull-ups (I2C_PULLUP = 1), so
+# the I2C target stays idle. Without I2C there is no CLEAR: an alarm is
+# cleared by reconfiguring the FPGA (module RESETN) or a power cycle.
+# FAULT needs a host-side pull-up.
+set_io clk_osc  30   # IOT_50_GBIN1  (CLK_48)
+set_io out       1   # IOL_2B        (GPIOA)
+set_io strobe    5   # IOL_4A        (GPIOD)
+set_io fault     8   # IOL_5A_GBIN6  (GPIOB)
+set_io clk_host  6   # IOL_4B_GBIN7  (GPIOC; host clock, CLKSRC=host only)
+set_io scl       2   # IOL_2A        (not connected on LS20; internal pull-up)
+set_io sda       7   # IOL_5B        (not connected on LS20; internal pull-up)
+set_io char_p1  18   # IOR_34        (not connected on LS20)
+set_io char_p2  20   # IOR_36_GBIN2  (not connected on LS20)

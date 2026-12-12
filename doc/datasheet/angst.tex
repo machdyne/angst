@@ -1,0 +1,895 @@
+% Copyright (c) 2026 Lone Dynamics Corporation. All rights reserved.
+% Angst is released under the LDOL; see LICENSE.md.
+%
+% Lone Semiconductor Angst -- provisional datasheet
+% Build from the repository root:  make datasheet   (-> build/angst-datasheet.pdf)
+
+\documentclass[10pt,a4paper]{article}
+
+\usepackage[a4paper, top=32mm, bottom=22mm, left=18mm, right=18mm, headheight=14mm, headsep=8mm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[scaled]{helvet}
+\renewcommand{\familydefault}{\sfdefault}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta, positioning, calc, shapes.geometric, decorations.pathreplacing}
+\usepackage{tikz-timing}
+\usepackage{booktabs, tabularx, multirow, array, longtable}
+\usepackage{enumitem}
+\usepackage{multicol}
+\usepackage{fancyhdr}
+\usepackage{lastpage}
+\usepackage{titlesec}
+\usepackage[hidelinks]{hyperref}
+\usepackage[firstpageonly=false, angle=0, scale=1, color=black!6, vpos=0.5\paperheight]{draftwatermark}
+\SetWatermarkText{\fontsize{70}{70}\selectfont PROVISIONAL}
+
+\definecolor{lsgrey}{gray}{0.35}
+\setlist{itemsep=1pt, topsep=3pt, parsep=0pt}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{4pt}
+
+\titleformat{\section}{\large\bfseries}{\thesection}{0.6em}{}[\vspace{-0.6ex}\rule{\linewidth}{0.6pt}]
+\titleformat{\subsection}{\normalsize\bfseries}{\thesubsection}{0.6em}{}
+\titlespacing*{\section}{0pt}{12pt}{6pt}
+\titlespacing*{\subsection}{0pt}{8pt}{3pt}
+
+\input{lslogo}
+\input{pinouts}
+\input{lp384_pins}   % generated from the .pcf by tools/pcf2tex.py
+
+\newcommand{\docrev}{0.5}
+\newcommand{\docdate}{December 2026}
+\newcommand{\TBD}{\textcolor{lsgrey}{TBD}}
+\newcommand{\sig}[1]{\textsf{\textbf{#1}}}
+
+% ---------------------------------------------------------------- header: black band
+\pagestyle{fancy}
+\fancyhf{}
+\renewcommand{\headrulewidth}{0pt}
+\fancyhead[C]{%
+  \begin{tikzpicture}[remember picture, overlay]
+    \fill[black] (current page.north west) rectangle ([yshift=-20mm]current page.north east);
+    \node[anchor=west] at ([xshift=18mm, yshift=-10mm]current page.north west)
+      {\lslogo{12mm}{white}{black}};
+    \node[anchor=west, text=white, font=\bfseries\large] at ([xshift=34mm, yshift=-10mm]current page.north west)
+      {L\,O\,N\,E\quad S\,E\,M\,I\,C\,O\,N\,D\,U\,C\,T\,O\,R};
+    \node[anchor=east, text=white, align=right, font=\small] at ([xshift=-18mm, yshift=-10mm]current page.north east)
+      {{\large\bfseries ANGST}\\[0.4mm] Open ring-oscillator TRNG\\ Provisional datasheet \textperiodcentered\ Rev.\ \docrev};
+  \end{tikzpicture}}
+\fancyfoot[L]{\scriptsize \textcopyright\ 2026 Lone Dynamics Corporation \quad lonesemi.com \quad Provisional: specifications are design targets or TBD and subject to change.}
+\fancyfoot[R]{\small \thepage\,/\,\pageref{LastPage}}
+\renewcommand{\footrulewidth}{0.4pt}
+
+\begin{document}
+
+% =====================================================================
+\begin{center}
+  {\fontsize{30}{34}\selectfont\bfseries Angst}\\[4pt]
+  {\Large Open Ring-Oscillator True Random Number Generator}\\[3pt]
+  {\normalsize with on-chip health tests, raw-bit output and I\textsuperscript{2}C control}
+\end{center}
+\vspace{2mm}
+
+\begin{multicols}{2}
+\section*{Features}
+\begin{itemize}[leftmargin=*]
+  \item Ring-oscillator (eRO) source with a published model
+  \item \textbf{Raw} entropy output: no hidden conditioning or DRBG
+  \item Continuous health tests on chip:
+    \begin{itemize}[leftmargin=*]
+      \item repetition count, adaptive proportion (90B)
+      \item periodicity test against injection locking
+      \item frequency monitor on both oscillators
+      \item system-clock loss detector
+    \end{itemize}
+  \item Startup tests over 1024 fresh samples
+  \item Fail-safe \sig{FAULT} output; sticky alarms
+  \item Bit output on \sig{OUT} + \sig{STROBE}; no buffer
+  \item I\textsuperscript{2}C target: status, CLEAR, configuration
+  \item Any system clock from 0.65 to 75\,MHz, incl.\ RC
+  \item Settings for the silicon; all fail safe
+  \item \textbf{Silicon = gateware:} identical, tested logic
+  \item Lone Dynamics Open License (LDOL)
+  \item Provisional packages: SOP-8, DFN-8, QFN-12
+\end{itemize}
+
+\columnbreak
+\section*{Applications}
+\begin{itemize}[leftmargin=*]
+  \item Independent primary or secondary entropy source
+  \item One-time-pad key generation (raw bits for information-theoretic
+        extraction)
+  \item Key and nonce generation for embedded cryptography
+  \item Auditable randomness for research and education
+\end{itemize}
+
+\section*{Description}
+Angst is a true random number generator built from two free-running ring
+oscillators. The faster oscillator (RO1) is sampled once every $2^{k}$
+periods of the slower one (RO2); the timing jitter accumulated over those
+periods makes each sample unpredictable.
+
+Angst delivers the \emph{raw} samples. The host applies an extractor sized to
+the assessed min-entropy, so the entropy argument stays visible to the user.
+Every bit passes continuous health tests before release. Bits are released
+only while all tests pass, and \sig{FAULT} shows any other state on a pin.
+
+The complete design (RTL, test bench, FPGA gateware and this document) is
+published under the LDOL. The device and the Lattice iCE40LP384
+gateware (Part~II) are built from the same RTL in the same configuration.
+\end{multicols}
+
+\begin{center}
+\begin{tikzpicture}[
+    blk/.style={draw, thick, minimum height=9mm, align=center, font=\footnotesize, fill=black!4},
+    pin/.style={font=\footnotesize\bfseries},
+    >={Stealth[length=2mm]}]
+  \node[blk, minimum width=14mm] (ro1) at (0,1.2) {RO1};
+  \node[blk, minimum width=14mm] (ro2) at (0,0) {RO2};
+  \node[blk, minimum width=24mm, minimum height=21mm] (ero) at (3.0,0.6) {eRO sampler\\[2pt]RO1 sampled every\\$2^{k}$ RO2 periods};
+  \draw[->] (ro1.east) -- (ero.west |- ro1.east) node[pos=0.5, above, font=\scriptsize] {data};
+  \draw[->] (ro2.east) -- (ero.west |- ro2.east) node[pos=0.5, above, font=\scriptsize] {clock};
+  \node[blk, minimum width=27mm] (hlt) at (6.6,0.6) {health tests\\RCT / APT / periodicity};
+  \node[blk, minimum width=25mm] (ctl) at (10.2,0.6) {startup, alarm,\\output gate};
+  \draw[->] (ero) -- node[below, font=\scriptsize] {raw bits} (hlt);
+  \draw[->] ($(hlt.east)+(0,0.2)$) -- ($(ctl.west)+(0,0.2)$);
+  \node[blk, minimum width=24mm] (fm)  at (3.0,-1.9) {frequency monitor};
+  \node[blk, minimum width=27mm] (cm)  at (6.6,-1.9) {clock-loss detector\\(clocked by RO2)};
+  \node[blk, minimum width=25mm] (i2c) at (10.2,-1.9) {I\textsuperscript{2}C target,\\registers};
+  \draw[->] (-1.0,1.2) |- ($(fm.west)+(0,0.15)$);
+  \draw (ro1.west) -- (-1.0,1.2);
+  \draw[->] (-0.7,0) |- ($(fm.west)+(0,-0.15)$);
+  \draw (ro2.west) -- (-0.7,0);
+  \draw[->] (fm.south) -- ++(0,-0.35) -| (8.55,0.35) -- (ctl.west |- 0,0.35);
+  \node[font=\scriptsize, anchor=west] at (8.6,-0.6) {alarm};
+  \draw[<->] (i2c) -- (ctl);
+  \node[pin, anchor=west] (o1) at (12.3,1.1) {OUT};
+  \node[pin, anchor=west] (o2) at (12.3,0.6) {STROBE};
+  \node[pin, anchor=west] (o3) at (12.3,0.1) {FAULT};
+  \foreach \n in {o1,o2} \draw[->] (ctl.east) -- (\n.west);
+  \draw[->] (ctl.east) -- (o3.west);
+  \draw[->] (cm.east) -- (8.4,-1.9) |- (11.95,-0.95) |- (o3.west);
+  \node[font=\scriptsize, anchor=south west] at (10.3,-0.95) {forces FAULT};
+  \node[pin, anchor=west] (o4) at (12.3,-1.65) {SCL};
+  \node[pin, anchor=west] (o5) at (12.3,-2.15) {SDA};
+  \draw[<-] (i2c.east) -- (o4.west);
+  \draw[<->] (i2c.east) -- (o5.west);
+  \node[pin, anchor=east] (clk) at (-1.3,-2.9) {CLK};
+  \draw[->] (clk.east) -- (12.0,-2.9) node[pos=0.5, below, font=\scriptsize] {system clock: monitor, tests, I\textsuperscript{2}C, output};
+\end{tikzpicture}
+
+\textbf{Figure 1.} Functional block diagram.
+\end{center}
+
+\newpage
+% =====================================================================
+\tableofcontents
+\vspace{4mm}
+
+\section*{Document status}
+This is a \textbf{provisional} datasheet for a device in development. The RTL
+has been simulated with fault injection and implemented on the Lattice
+iCE40LP384 FPGA. No silicon exists yet. Electrical values are marked as
+\emph{design targets} or \TBD. \textbf{No entropy claim is made yet}: the
+health-test cutoffs use a placeholder min-entropy of $H = 0.5$ bit per raw
+bit until the noise source has been characterized and assessed
+(Section~\ref{sec:entropy}).
+
+\textbf{Silicon = gateware.} The device implements exactly the configuration
+of the iCE40LP384 gateware, so every function of the device can be tested on
+hardware with the FPGA. The only FPGA-specific additions are clocking
+options (Part~II).
+
+\part*{Part I --- Angst device}
+\addcontentsline{toc}{part}{Part I --- Angst device}
+
+% =====================================================================
+\section{Pin configuration and functions}
+
+\begin{center}
+\soic{SOP-8 (150 mil)}{0}\hspace{14mm}\soic{DFN-8 (3\,$\times$\,3\,mm)}{1}\hspace{14mm}\qfntwelve
+
+\textbf{Figure 2.} Pin configurations, top view (provisional).
+\end{center}
+
+\begin{center}
+\small
+\begin{tabularx}{\linewidth}{@{}lccc l X@{}}
+\toprule
+\textbf{Name} & \textbf{SOP-8} & \textbf{DFN-8} & \textbf{QFN-12} & \textbf{Type} & \textbf{Description} \\
+\midrule
+\sig{CLK}     & 1 & 1 & 1  & In    & System clock, any frequency in the \texttt{FWIN} ranges (Section~\ref{sec:clock}). Dedicated oscillator recommended; a host clock is supported (Section~\ref{sec:clock}). \\
+\sig{OUT}     & 2 & 2 & 2  & Out   & Raw random bit. Valid when \sig{STROBE} changes; holds until the next bit. \\
+\sig{STROBE}  & 3 & 3 & 3  & Out   & Changes state (toggles) once per released bit. Constant while \sig{FAULT} is high. \\
+\sig{GND}     & 4 & 4, EP & 5, EP & Power & Ground. Connect the exposed pad (EP) to ground. \\
+\sig{SDA}     & 5 & 5 & 7  & I/O (OD) & I\textsuperscript{2}C data, open drain. External pull-up required. \\
+\sig{SCL}     & 6 & 6 & 8  & In    & I\textsuperscript{2}C clock. External pull-up required. \\
+\sig{FAULT}   & 7 & 7 & 10 & Out   & Push-pull, active high. Low only while bits may be used. \textbf{Pull up on the host side} (resistor or the MCU's internal pull-up), so that an unpowered, missing or unconfigured device reads as FAULT. \\
+\sig{VDD}     & 8 & 8 & 11 & Power & Supply. \\
+NC            & -- & -- & 4, 6, 9, 12 & -- & Reserved. Do not connect. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+The SOP-8 and DFN-8 pin order places \sig{SDA}/\sig{SCL}/\sig{VDD}/\sig{GND}
+on the same pins as common 8-pin I\textsuperscript{2}C EEPROMs.
+I\textsuperscript{2}C is optional: \sig{OUT}, \sig{STROBE} and \sig{FAULT}
+work without it.
+
+% =====================================================================
+\section{Specifications}
+
+\subsection{Absolute maximum ratings}
+\begin{center}\small
+\begin{tabular}{@{}lccc@{}}
+\toprule
+\textbf{Parameter} & \textbf{Min} & \textbf{Max} & \textbf{Unit} \\
+\midrule
+Supply voltage \sig{VDD} & \TBD & \TBD & V \\
+Input voltage, any pin & $-0.3$ & $V_{DD}+0.3$ (target) & V \\
+Storage temperature & \TBD & \TBD & \textdegree C \\
+ESD, human body model & \multicolumn{2}{c}{target $\geq 2000$} & V \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection{Recommended operating conditions}
+\begin{center}\small
+\begin{tabular}{@{}llccc l@{}}
+\toprule
+\textbf{Symbol} & \textbf{Parameter} & \textbf{Min} & \textbf{Typ} & \textbf{Max} & \textbf{Note} \\
+\midrule
+$V_{DD}$ & Supply voltage & \TBD & 3.3 (target) & \TBD & process dependent \\
+$f_{CLK}$ & System clock (iCE40LP384; ASIC \TBD) & 0.65 & 50 & 75 & MHz, see Section~\ref{sec:clock} \\
+$f_{SCL}$ & I\textsuperscript{2}C clock & -- & 100 / 400 & 400 & kHz; $\leq f_{CLK}/16$, see Section~\ref{sec:i2c} \\
+$T_A$ & Ambient temperature & \TBD & 25 & \TBD & \textdegree C \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection{Characteristics}
+Values marked \emph{design} follow from the RTL and are exact for the given
+clock; oscillator-dependent values are estimates until silicon is measured.
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}l X c c c l@{}}
+\toprule
+\textbf{Symbol} & \textbf{Parameter} & \textbf{Min} & \textbf{Typ} & \textbf{Max} & \textbf{Unit} \\
+\midrule
+$f_{RO1}$ & RO1 frequency & \TBD & \TBD & \TBD & MHz \\
+$f_{RO2}$ & RO2 frequency & \TBD & \TBD & \TBD & MHz \\
+$N$ & Accumulation, RO2 periods per bit (design), $4096 \cdot 2^{\mathtt{DIV}}$ & 4096 & 4096 & 32768 & -- \\
+$t_{BIT}$ & Bit interval, $N / f_{RO2}$ & \TBD & \TBD & \TBD & \textmu s \\
+$R_{RAW}$ & Raw bit rate, $1/t_{BIT}$ & \TBD & \TBD & \TBD & kbit/s \\
+$t_{SU}$ & \sig{OUT} valid before \sig{STROBE} edge (design) & $1/f_{CLK}$ & -- & -- & ns \\
+$t_{H}$ & \sig{OUT} valid after \sig{STROBE} edge (design) & $t_{BIT} - 2/f_{CLK}$ & -- & -- & \\
+$t_{START}$ & Startup tests, $\geq 1024\,t_{BIT}$ & -- & \TBD & -- & ms \\
+$t_{FWIN}$ & Frequency-monitor window, $8192 \cdot 4^{-\mathtt{FWIN}} / f_{CLK}$ (design) & \multicolumn{3}{c}{164 at 50\,MHz} & \textmu s \\
+$t_{LOSS}$ & Clock loss to \sig{FAULT} high, $\leq 2\cdot 1024/f_{RO2}$ & -- & \TBD & \TBD & \textmu s \\
+$I_{DD}$ & Supply current, running & \TBD & \TBD & \TBD & mA \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\emph{Reference (iCE40LP384 implementation, estimated from the timing model):}
+$f_{RO1}\approx 100$\,MHz, $f_{RO2}\approx 70$\,MHz, hence
+$t_{BIT}\approx 58$\,\textmu s, $R_{RAW}\approx 17$\,kbit/s and
+$t_{START}\approx 60$\,ms. These numbers must be confirmed by measurement.
+
+% =====================================================================
+\section{Functional description}
+
+\subsection{Noise source}
+RO1 and RO2 are free-running ring oscillators of 5 and 7 stages (FPGA
+implementation; ASIC stage counts \TBD). A two-flop resolver samples RO1 on
+every RO2 edge; once every $N = 2^{k}$ RO2 periods the resolved value is
+taken as one raw bit. The phase of RO1 at that moment depends on the jitter
+accumulated over $N$ periods of RO2, which is the entropy source. The eRO
+model relates the min-entropy per bit to the accumulated jitter, $N$ and the
+oscillator periods; this is the basis of the entropy assessment
+(Section~\ref{sec:entropy}).
+
+\subsection{Health tests}
+All raw bits pass the following tests, on chip and continuously, before any
+bit is released. The cutoffs below correspond to a claimed
+$H = 0.5$\,bit and a false-alarm probability $\alpha = 2^{-40}$ per test
+evaluation; they will be recomputed after the entropy assessment
+(\texttt{tools/cutoffs.py}) and are fixed in silicon.
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{38mm} X >{\raggedright\arraybackslash}p{52mm}@{}}
+\toprule
+\textbf{Test} & \textbf{Detects} & \textbf{Parameters} \\
+\midrule
+Repetition count (SP 800-90B 4.4.1) & stuck source & cutoff 81 identical bits \\
+Rotating periodicity & locked oscillators: periodic patterns
+  (e.g.\ 0,0,1 or a period-5 pattern) that the RCT and APT miss &
+  lags 2--9, 256 samples per lag, cutoff 81 \\
+Adaptive proportion (SP 800-90B 4.4.2) & bias & window 1024, cutoff 824 \\
+Frequency monitor & stalled or pulled oscillator &
+  alternating RO1/RO2 windows of 8192, 2048, 512 or 128 clocks (\texttt{FWIN}); count
+  bounds 16--250 (provisional) \\
+Clock-loss detector & stopped system clock & see Section~\ref{sec:clock} \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+The periodicity test addresses injection locking, the classic failure of
+ring-oscillator TRNGs. A locked pair produces a periodic bit pattern that can
+be balanced enough to pass both standard tests; the periodicity test checks
+every period up to 9 within one rotation (about 1800 samples).
+
+\subsection{Startup, alarms and CLEAR}
+After power-on, \texttt{READY} rises once a complete 1024-sample APT window
+and one frequency window per oscillator have passed with no failure. Any
+later failure sets a \emph{sticky} alarm with its cause (\texttt{C\_REP},
+\texttt{C\_APT}, \texttt{C\_FREQ}); output stops and \sig{FAULT} rises.
+
+The CLEAR command (I\textsuperscript{2}C) or a power cycle clears the alarm.
+CLEAR also resets the health tests, the frequency monitor and a latched clock
+loss, so that no window or run can contain samples from before it, and the
+startup tests run again. CLEAR is therefore a functional reset that needs no
+power cycle; only CONFIG keeps its value (write 0x00 to restore the reset
+value). The I\textsuperscript{2}C interface resets itself on every START and
+STOP condition.
+
+\subsection{Configuration}
+\label{sec:config}
+Two settings in CONFIG let the device be adapted to the measured silicon
+and to the system clock. Both \emph{fail safe}: a wrong value can cause an
+alarm or a lower bit rate, never weaker bits. Write CONFIG, then CLEAR.
+
+\begin{itemize}[leftmargin=*]
+  \item \texttt{FWIN} selects the system-clock range (Section~\ref{sec:clock}).
+        It sets the frequency-monitor window so that the oscillator counts
+        fall inside the fixed bounds. A wrong value results in
+        \texttt{C\_FREQ}; it never affects I\textsuperscript{2}C, so it can
+        always be corrected.
+  \item \texttt{DIV} lengthens the accumulation to
+        $N = 4096 \cdot 2^{\mathtt{DIV}}$ RO2 periods per bit by using only
+        every $2^{\mathtt{DIV}}$-th sample. This raises the entropy per bit
+        if the jitter is lower than expected; it never shortens the
+        accumulation below 4096.
+\end{itemize}
+
+Values required by a particular silicon revision are given in
+Section~\ref{sec:setup}; \texttt{VERSION[7:4]} identifies the revision.
+
+\subsection{System clock and clock loss}
+\label{sec:clock}
+All logic except the two ring oscillators runs on \sig{CLK}. The clock
+contributes no entropy; it times the health tests, the frequency monitor,
+I\textsuperscript{2}C and the output.
+
+Any clock frequency from 0.65 to 75\,MHz is supported (iCE40LP384; the
+upper limit is timing closure). Set \texttt{FWIN} for the range the clock is
+in, then CLEAR; until then the device reports \texttt{C\_FREQ}.
+
+\begin{center}\small
+\begin{tabular}{@{}cccl@{}}
+\toprule
+\textbf{FWIN} & \textbf{CONFIG} & \textbf{Clock range} & \textbf{Examples} \\
+\midrule
+0 & 0x00 & 42--75\,MHz & 48, 50\,MHz (reset value) \\
+1 & 0x10 & 10.5--42\,MHz & 12, 16, 20, 24, 25\,MHz \\
+2 & 0x20 & 2.6--10.5\,MHz & 4, 8\,MHz (e.g.\ AVR internal RC on CLKO) \\
+3 & 0x30 & 0.65--2.6\,MHz & 1, 2\,MHz \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The ranges leave a margin of about 1.65$\times$ at their boundaries for
+oscillator spread and clock tolerance, so the exact frequency does not
+matter: RC oscillators ($\pm$10\,\%), fractional-divider and spread-spectrum
+clocks are fine. All logic is synchronous; only the shortest clock period
+must meet the maximum frequency. The ranges are for the iCE40LP384 and are
+confirmed after the oscillators have been measured; silicon revisions list
+theirs in Section~\ref{sec:setup}.
+
+\begin{itemize}[leftmargin=*]
+  \item \textbf{Dedicated oscillator (recommended)} or \textbf{host clock}
+        (supported), e.g.\ a clock output of the host MCU.
+\end{itemize}
+
+\emph{Caveats of a host clock:} its harmonics follow the host's activity and
+can couple into the ring oscillators, and the frequency monitor's reference
+is then not independent of the host. The periodicity test and the frequency
+bounds remain the safety net. Applications that rely on Angst as an
+\emph{independent} second source should use a dedicated oscillator.
+
+\textbf{Clock loss.} A detector clocked by RO2 forces \sig{FAULT} high
+within $t_{LOSS}$ if \sig{CLK} stops, even though the rest of the logic is
+frozen. When the clock returns, the event is latched as \texttt{C\_FREQ}
+and requires CLEAR.
+
+\subsection{Output interface}
+\begin{center}
+\begin{tikztimingtable}[timing/slope=0, timing/rowdist=3.2ex, timing/coldist=1ex, xscale=2.2, font=\footnotesize]
+  CLK     & 18{c} \\
+  \sig{OUT}     & 2U 6D{$b_0$} 9D{$b_1$} 1D{} \\
+  \sig{STROBE}  & 3L 8H 7L \\
+  \sig{FAULT}   & 18L \\
+\extracode
+  \draw[dotted] (2,1) -- (2,-7);
+  \draw[dotted] (3,1) -- (3,-7);
+  \node[font=\scriptsize] at (2.5,-7.6) {$t_{SU}$};
+  \draw[dotted] (8,1) -- (8,-7);
+  \draw[dotted] (11,1) -- (11,-7);
+  \node[font=\scriptsize] at (9.5,-7.6) {$t_{BIT}$ (not to scale)};
+\end{tikztimingtable}
+
+\textbf{Figure 3.} Bit output: \sig{OUT} is updated one clock before
+\sig{STROBE} toggles, then holds for the rest of $t_{BIT}$.
+\end{center}
+
+The host samples \sig{OUT} on \emph{any} \sig{STROBE} edge, ideally in the
+same port read as \sig{FAULT}:
+\begin{itemize}[leftmargin=*]
+  \item \textbf{Interrupt / PIO:} pin-change interrupt on \sig{STROBE}
+        (e.g.\ AVR \texttt{PCINT}, RP2350 PIO \texttt{wait}/\texttt{in}).
+        The latency budget is $t_{BIT}$.
+  \item \textbf{Polling:} keep the last \sig{STROBE} level; when it differs,
+        read \sig{OUT} and store the new level. A missed edge only drops a
+        bit; a bit is never read twice.
+  \item \textbf{Fixed-rate sampling without \sig{STROBE}:} allowed if the
+        sampling interval exceeds the longest bit interval while healthy,
+        $t_{BIT,max} = N / f_{RO2,min}$, where $f_{RO2,min}$ is the lower
+        frequency bound enforced by the frequency monitor. Faster sampling
+        reads bits more than once and overstates the entropy.
+\end{itemize}
+Bits released shortly before an alarm may belong to the failing sequence
+(continuous tests fire after the fact). On \emph{any} \sig{FAULT} high,
+discard the extraction block in progress.
+
+% =====================================================================
+\section{I\textsuperscript{2}C interface}
+\label{sec:i2c}
+7-bit target address \textbf{0x15} (provisional). Standard and fast mode;
+no clock stretching; no general call. The interface is sampled by the system
+clock, which sets its timing limits:
+
+\begin{itemize}[leftmargin=*]
+  \item $f_{SCL} \leq f_{CLK}/16$, and START/STOP setup and hold times
+        (t$_{SU;STA}$, t$_{HD;STA}$, t$_{SU;STO}$) of at least 12 clock
+        periods. Fast mode (400\,kHz) therefore needs $f_{CLK} \geq 20$\,MHz
+        and standard mode (100\,kHz) $f_{CLK} \geq 3$\,MHz; with slower
+        clocks, run SCL slower (e.g.\ 20\,kHz at 1\,MHz). I\textsuperscript{2}C
+        has no minimum SCL frequency.
+  \item SDA hold: an SDA change within 4 clock periods after Angst sees SCL
+        fall is not taken as START or STOP. This bridges slow SCL falling
+        edges of up to 4 clock periods (80\,ns at 50\,MHz, 160\,ns at
+        24\,MHz). UM10204 asks for 300\,ns; at clocks above 13\,MHz, SCL fall
+        times must be correspondingly shorter.
+  \item These limits do not depend on CONFIG, so a wrong \texttt{FWIN} never
+        prevents access.
+\end{itemize}
+
+Register access uses an auto-incrementing 3-bit pointer:
+
+\begin{center}\small
+\begin{tabular}{@{}ll@{}}
+Write & \texttt{S 0x2A A  PTR A  D0 A  D1 A \ldots\ P} \\
+Read  & \texttt{S 0x2A A  PTR A  Sr 0x2B A  D0 mA  D1 mA \ldots\ D$_n$ mN  P}
+\end{tabular}
+\end{center}
+
+Read bytes are shifted out directly from the register, bit by bit. A
+register that changes during a byte (e.g.\ STATUS) can therefore read as a
+mix of its old and new value; read twice if consistency matters. The
+safety-relevant state is always available unambiguously on \sig{FAULT}.
+
+\textbf{Bus recovery.} If the host is reset during a read, Angst may hold SDA
+low. The host clocks SCL until SDA is high (at most 9 clocks), then sends
+STOP; Angst is then ready for the next transfer.
+
+\subsection{Register map}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}c l c X c@{}}
+\toprule
+\textbf{Addr} & \textbf{Name} & \textbf{Access} & \textbf{Content} & \textbf{Reset} \\
+\midrule
+0x0 & ID       & R   & 0x41 (`A') & 0x41 \\
+0x1 & VERSION  & R   & bits 7:4 revision (0: gateware, 1: silicon revision A, 2: B, \ldots); bits 3:0 register map (6) & 0x06 \\
+0x2 & STATUS   & R   & see below & -- \\
+0x3 & COMMAND  & W   & 0x01 = CLEAR; other values are ignored. Reads 0x00. & -- \\
+0x4 & CONFIG   & R/W & bits 5:4 \texttt{FWIN}: system-clock range (Section~\ref{sec:clock}); bits 3:2 \texttt{DIV}: $N = 4096 \cdot 2^{\mathtt{DIV}}$; other bits reserved, write 0 (Section~\ref{sec:config}) & 0x00 \\
+0x5--0x7 & -- & R & reserved, read 0x00 & 0x00 \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection{STATUS (0x2)}
+\begin{center}\small
+\begin{tabular}{@{}c l l@{}}
+\toprule
+\textbf{Bit} & \textbf{Name} & \textbf{Meaning} \\
+\midrule
+7 & HEALTHY & inverse of the \sig{FAULT} pin \\
+6 & READY & startup tests passed since power-on / CLEAR \\
+5 & ALARM & any alarm latched \\
+4 & C\_FREQ & oscillator stalled or out of bounds, or system clock lost \\
+3 & C\_APT & adaptive proportion test failed \\
+2 & C\_REP & repetition count or periodicity test failed \\
+1 & -- & reserved, reads 0 \\
+0 & -- & reserved, reads 1 \\
+\bottomrule
+\end{tabular}
+\end{center}
+In normal operation STATUS reads \textbf{0xC1}.
+
+\subsection{Typical sequences}
+\begin{itemize}[leftmargin=*]
+  \item \textbf{Clear an alarm:} write 0x01 to COMMAND; wait for
+        \sig{FAULT} low or STATUS = 0xC1 (startup takes about
+        $1024\,t_{BIT}$).
+  \item \textbf{Functional reset:} write 0x00 to CONFIG (or the value for
+        your silicon revision and clock), then CLEAR.
+  \item \textbf{25\,MHz clock:} write 0x10 to CONFIG (\texttt{FWIN}\,=\,1),
+        then CLEAR.
+  \item \textbf{Production test (functional):} after power-on, check ID,
+        VERSION and STATUS = 0xC1, the bit stream on \sig{OUT}/\sig{STROBE}
+        and \sig{FAULT}; issue CLEAR and check the restart. The health-test
+        logic itself is verified in simulation and on the FPGA; the device
+        has no test-data path.
+\end{itemize}
+
+\subsection{Silicon setup sequence}
+\label{sec:setup}
+After power-on, the host reads \texttt{VERSION} and, if this table lists
+values for that revision, writes CONFIG and issues CLEAR. A host that skips
+this step either works or sees \sig{FAULT}; it never receives weaker bits.
+\begin{center}\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+\textbf{VERSION} & \textbf{CONFIG} & \textbf{Clock ranges} \\
+\midrule
+0x06 (iCE40LP384 gateware) & \texttt{FWIN} per Section~\ref{sec:clock}, DIV\,=\,0 & as in Section~\ref{sec:clock} \\
+0x16 (silicon revision A) & \TBD & \TBD \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+% =====================================================================
+\section{Entropy and extraction}
+\label{sec:entropy}
+Angst outputs raw bits whose min-entropy per bit $H$ is below 1. The host
+must condition them with an extractor sized to $H$, for example a
+Toeplitz (universal-hash) extractor that keeps an information-theoretic
+argument, or a cryptographic hash.
+
+$H$ is not yet established. The assessment, on the FPGA and on silicon,
+consists of:
+\begin{enumerate}[leftmargin=*]
+  \item measure $f_{RO1}$, $f_{RO2}$ over temperature and supply
+        (on the FPGA, with the characterization build in the repository);
+  \item measure jitter differentially and separate thermal (local) from
+        supply-coupled (global) jitter; fit the eRO model to obtain $H$
+        as a function of $N$;
+  \item run the NIST SP 800-90B IID and non-IID estimators and restart
+        tests on raw data;
+  \item fix $N$, set $H$, recompute the health-test cutoffs and set the
+        frequency bounds; these are fixed in silicon, so they get wide,
+        justified margins;
+  \item coupling tests: sweep host clock and load, inject supply tones;
+        the oscillator ratio and the entropy estimate must not follow them.
+\end{enumerate}
+On silicon, $f_{RO2}$ follows from the \sig{STROBE} rate
+($f_{RO2} = N \cdot R_{RAW}$); $f_{RO1}$ is not observable on the package
+pins.
+
+% =====================================================================
+\section{Standards and compliance goals}
+\label{sec:standards}
+Angst targets standards whose requirements can be met by design and
+\emph{shown without paid laboratory testing}: by open RTL, simulation,
+published raw data and free reference tools that anyone can rerun.
+No certification by an accredited laboratory is claimed.
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{40mm} >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}p{46mm}@{}}
+\toprule
+\textbf{Goal} & \textbf{What is met by design} & \textbf{Evidence (no cost)} \\
+\midrule
+NIST SP 800-90B (entropy sources) &
+  noise source with raw-data access; RCT and APT with cutoffs from the
+  claimed entropy; startup tests over 1024 samples; failure handling
+  (sticky alarm, no output) &
+  open RTL and test bench; published raw data sets (sequential and 1000
+  restarts $\times$ 1000 samples); results of NIST's open-source
+  entropy-assessment tool, non-IID track and restart tests \\
+BSI AIS 20/31, mathematical-technical reference v3.0 (2024), physical
+  TRNG criteria (PTG.2-style) &
+  stochastic model of the eRO; online tests; total-failure detection
+  (frequency monitor, clock loss, RCT); start-up test; raw output for
+  host post-processing &
+  public self-assessment document following the reference's structure,
+  with model fit to measured jitter \\
+NXP UM10204 I\textsuperscript{2}C-bus, standard and fast mode (target) &
+  7-bit addressing, register protocol, no clock stretching &
+  simulation (including slow SCL edges); logic-analyzer captures.
+  Deviations: no 50\,ns spike filter on the FPGA; SDA hold 4 clock periods
+  instead of 300\,ns above 13\,MHz; fast mode needs $f_{CLK} \geq 20$\,MHz \\
+Silicon = gateware; reproducible gateware &
+  one RTL configuration for device and FPGA; fixed placement of the noise
+  source on the FPGA &
+  open toolchain; published bitstream hashes; NVCM-programmed parts \\
+Open-source hardware &
+  RTL, test bench, gateware and documentation published &
+  public repository; OSHWA self-certification, subject to the licence
+  being accepted \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\textbf{Out of scope (paid evaluation required):} FIPS 140-3 / CMVP
+entropy-source validation (ESV) certificates, AIS 31 or Common Criteria
+certification, AEC-Q100, and Angst-specific ESD, latch-up and reliability
+qualification. Pad ratings will be quoted from the foundry's I/O library
+where it provides them. Statistical suites such as NIST SP 800-22 or
+dieharder serve as sanity checks only: passing them does not demonstrate
+entropy.
+
+% =====================================================================
+\section{Application information}
+
+\begin{center}
+\begin{tikzpicture}[font=\footnotesize]
+  \draw[thick, fill=black!4] (0,0) rectangle (2.6,3.0);
+  \node[font=\small\bfseries] at (1.3,3.3) {Angst};
+  \node[anchor=west] at (0.05,2.5) {CLK};
+  \node[anchor=west] at (0.05,0.5) {VDD / GND};
+  \foreach \y/\n in {2.5/OUT, 2.0/STROBE, 1.5/FAULT, 1.0/SCL, 0.5/SDA} {
+    \node[anchor=east] at (2.55,\y) {\n};
+    \draw (2.6,\y) -- (6.0,\y);
+    \fill (6.0,\y) circle (0.03);
+  }
+  \draw[thick, fill=black!4] (6.0,0) rectangle (8.6,3.0);
+  \node[font=\small\bfseries] at (7.3,3.3) {Host MCU};
+  \foreach \y/\n in {2.5/GPIO, 2.0/GPIO (edge IRQ), 1.5/GPIO (pull-up), 1.0/SCL, 0.5/SDA}
+    \node[anchor=west] at (6.05,\y) {\n};
+  \draw[thick, fill=white] (-3.0,2.2) rectangle (-1.2,2.8);
+  \node at (-2.1,2.5) {50\,MHz XO};
+  \draw (-1.2,2.5) -- (0,2.5);
+  \draw (4.4,1.0) -- (4.4,1.6); \draw (4.3,1.6) rectangle (4.5,2.0) ;
+  \draw (5.1,0.5) -- (5.1,1.6); \draw (5.0,1.6) rectangle (5.2,2.0) ;
+  \draw (4.4,2.0) -- (4.4,2.25); \draw (5.1,2.0) -- (5.1,2.25);
+  \draw (4.2,2.25) -- (5.3,2.25) node[right, font=\scriptsize] {$V_{DD}$};
+  \node[font=\scriptsize] at (4.75,1.4) {4.7\,k};
+  \fill (4.4,1.0) circle (0.03); \fill (5.1,0.5) circle (0.03);
+  \node[anchor=north, font=\scriptsize] at (1.3,-0.1) {100\,nF + 1\,\textmu F at VDD};
+\end{tikzpicture}
+
+\textbf{Figure 4.} Typical application. \sig{FAULT} uses the MCU's internal
+pull-up (or a resistor); SCL and SDA need pull-ups. \sig{CLK} may come from
+the host instead of the oscillator (Section~\ref{sec:clock}).
+\end{center}
+
+\subsection{Layout and board guidelines}
+\begin{itemize}[leftmargin=*]
+  \item Prefer a dedicated oscillator for \sig{CLK}. Separate crystals do
+        not lock to each other; the concern is \emph{harmonics} of the system
+        clock near the ring-oscillator frequencies (injection locking).
+  \item Give \sig{VDD} its own LDO or at least a ferrite and local
+        decoupling; keep the device away from switching regulators and
+        high-speed buses.
+  \item Route \sig{OUT}, \sig{STROBE} and \sig{FAULT} to consecutive
+        GPIOs if the host reads them with PIO or a single port read.
+  \item Keep the I\textsuperscript{2}C bus idle during normal operation;
+        bus activity is switching noise near the oscillators.
+\end{itemize}
+
+\subsection{Service life}
+\label{sec:life}
+Design goal: \textbf{100 years or more} of continuous operation at moderate
+temperature (\TBD, e.g.\ $\leq 40$\,\textdegree C junction). This is a design
+goal, not a demonstrated value; it has not been verified by accelerated life
+testing (Section~\ref{sec:standards}).
+\begin{itemize}[leftmargin=*]
+  \item The device has \textbf{no non-volatile memory}: nothing in it can
+        lose data over time. Configuration is written by the host after each
+        power-on.
+  \item Wear-out of CMOS (electromigration, oxide breakdown, transistor
+        aging) is addressed with derated design rules: wider wires and lower
+        current density in the ring oscillators, which switch continuously.
+        Foundry lifetimes are usually stated for about 10 years at
+        105--125\,\textdegree C, which corresponds to much longer lifetimes
+        at lower temperature.
+  \item Oscillator aging (frequency drift of a few per cent) is absorbed by
+        the wide frequency bounds and by \texttt{FWIN}. Any failure the health
+        tests detect makes the device \emph{fail safe} (\sig{FAULT} high).
+  \item On the board, the weakest parts are usually solder joints,
+        capacitors and connectors, not the silicon. Use ceramic (not
+        electrolytic) capacitors and a lead finish without whisker risk
+        (e.g.\ NiPdAu).
+  \item A crystal oscillator ages by a few ppm per year, which is
+        irrelevant here (the clock ranges tolerate about 1.65$\times$). If it fails, the
+        clock-loss detector raises \sig{FAULT}. A host clock removes the
+        part entirely.
+\end{itemize}
+
+% =====================================================================
+\section{Package information (provisional)}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}l l l X@{}}
+\toprule
+\textbf{Package} & \textbf{Body} & \textbf{Pitch} & \textbf{Outline} \\
+\midrule
+SOP-8 & 3.9\,$\times$\,4.9\,mm & 1.27\,mm & JEDEC MS-012 AA \\
+DFN-8 & 3\,$\times$\,3\,mm & 0.65\,mm & JEDEC MO-229 (variant \TBD); exposed pad to GND \\
+QFN-12 & 3\,$\times$\,3\,mm & 0.5\,mm & JEDEC MO-220 (variant \TBD); exposed pad to GND \\
+\bottomrule
+\end{tabularx}
+\end{center}
+Package selection depends on die size and on the assembly house; detailed
+drawings and land patterns will be added with the first samples.
+
+\subsection*{Ordering information (provisional)}
+\begin{center}\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+\textbf{Part number} & \textbf{Package} & \textbf{Status} \\
+\midrule
+LS-ANGST10AS & SOP-8, revision A  & under evaluation \\
+LS-ANGST10AD & DFN-8, revision A  & under evaluation \\
+LS-ANGST10AQ & QFN-12, revision A & under evaluation \\
+LS-ANGST10-LP384 & gateware for iCE40LP384 (Part II) & available (LDOL) \\
+\bottomrule
+\end{tabular}
+\end{center}
+Part numbers read LS-ANGST\,\emph{model}\,\emph{revision}\,\emph{package}:
+model 10 is the device described here; the revision letter matches
+\texttt{VERSION[7:4]} (A\,=\,1); package S = SOP-8, D = DFN-8, Q = QFN-12.
+Suffixes for temperature grade and packing (e.g.\ -I/TR) will be defined
+when a part goes into production. Which packages, if any, will be produced
+is not decided. LS-ANGST10-LP384 identifies the gateware; it is not a
+packaged part.
+
+% =====================================================================
+\newpage
+\part*{Part II --- iCE40LP384 gateware}
+\addcontentsline{toc}{part}{Part II --- iCE40LP384 gateware}
+\section{Overview}
+The Angst RTL is implemented on the Lattice iCE40LP384 (QN32 / SG32
+package) with the open toolchain (Yosys, nextpnr, IceStorm). The production
+gateware is the \emph{same configuration} as the device in Part~I: same
+logic, pins, timing and register map. FPGA-specific additions:
+
+\begin{itemize}[leftmargin=*]
+  \item \textbf{Second clock input} \sig{CLK\_HOST}, selected when the
+        bitstream is built (\texttt{make bit CLKSRC=host}), for testing with
+        a host clock; there is no clock multiplexer in the fabric.
+  \item \textbf{Clock divider} \texttt{CLKDIV} (1, 2, 4 or 8), set when the
+        bitstream is built, for boards whose oscillator is faster than
+        75\,MHz (e.g.\ Machdyne Winzig, 100\,MHz: \texttt{make bit
+        BOARD=winzig} divides by 2).
+  \item Power-on reset from flip-flop initial values; fixed placement of the
+        ring oscillators with guard cells.
+\end{itemize}
+
+\subsection*{Implementation results}
+\begin{center}\small
+\begin{tabular}{@{}ll@{}}
+\toprule
+Logic cells & 367 / 384 (96\,\%), incl.\ 8 guard cells \\
+Placement robustness & 99 / 100 placer seeds route (\texttt{make seeds}) \\
+Worst $f_{max}$ (100 seeds) & system clock 87.8\,MHz (specified up to 75\,MHz); RO1 domain 164.5\,MHz; RO2 domain 151.7\,MHz \\
+Ring oscillators & RO1 5 stages, tile X1/Y1; RO2 7 stages, tile X6/Y8 (fixed placement, guard cells) \\
+\bottomrule
+\end{tabular}
+\end{center}
+The LP384 is nearly full; there is no room for further features.
+
+\section{Pinout (iCE40LP384-SG32)}
+\begin{center}
+\lpqfn
+
+\textbf{Figure 5.} iCE40LP384 QN32 pinout, top view. Shaded corners: approximate
+positions of the oscillator tiles.
+\end{center}
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}c l l l X@{}}
+\toprule
+\textbf{Pin} & \textbf{Pad} & \textbf{Tile} & \textbf{Signal} & \textbf{Note} \\
+\midrule
+\lppintable
+26, 27 & IOT\_45, IOT\_47 & X6, X5/Y9 & -- & \textbf{leave unused}: next to RO2 \\
+12--15 & SDO, SDI, SS, SCK & -- & -- & configuration SPI (programming) \\
+\bottomrule
+\end{tabularx}
+\end{center}
+This table and Figure~5 are generated from the gateware's pin constraint
+file (\texttt{syn/ice40/angst\_lp384\_qn32.pcf}). Pin names follow the
+ICE40LP384-SG32 pin list; cross-check against Lattice's LP384 pinout file
+before layout.
+
+\section{Board requirements}
+\begin{itemize}[leftmargin=*]
+  \item Dedicated oscillator on \sig{CLK} (0.65--75\,MHz, or faster with
+        \texttt{CLKDIV}), with its own supply filter.
+  \item Optional host clock on \sig{CLK\_HOST} through a 0\,$\Omega$
+        resistor, for testing with a host-clocked bitstream; leave the
+        resistor unfitted on production boards.
+  \item iCE40 core supply (1.2\,V) from its own LDO with ferrite and local
+        decoupling, not shared with the host.
+  \item \sig{FAULT} pull-up (host internal pull-up is sufficient);
+        I\textsuperscript{2}C pull-ups.
+  \item Keep the FPGA away from the host's switching regulator and from
+        USB; keep pins 26 and 27 unconnected.
+  \item Production: program the bitstream into the iCE40 NVCM, so that the
+        design is fixed in hardware and can be checked against the
+        published sources. The host must not be able to load a different
+        bitstream in the field.
+  \item Service life: the NVCM is one-time programmable and, according to
+        Lattice, does not use floating gates as flash does; prefer it over
+        an external SPI flash, whose data retention is typically specified
+        for about 20 years. The active configuration is held in SRAM, where
+        a radiation-induced bit flip persists until the next configuration;
+        the host should reconfigure the FPGA (power cycle or CRESET\_B)
+        periodically, e.g.\ daily. The ASIC has no configuration memory.
+\end{itemize}
+
+\section{Building}
+\label{sec:fpga-build}
+\begin{center}\small
+\begin{tabular}{@{}ll@{}}
+\toprule
+\texttt{make lint} & Verilator lint of the core \\
+\texttt{make sim} & self-checking test bench \\
+\texttt{make bit} & production bitstream \texttt{build/angst\_lp384.bin} (clock on \sig{CLK}) \\
+\texttt{make bit CLKSRC=host} & test bitstream clocked from \sig{CLK\_HOST} \\
+\texttt{make bit CLKDIV=2} & divide the board oscillator (1, 2, 4, 8) \\
+\texttt{make bit BOARD=winzig} & Machdyne Winzig: pins on its PMOD header, 100\,MHz\,/\,2 \\
+\texttt{make bit BOARD=ls20} & Machdyne Zw\"olf LS20: 48\,MHz; OUT, STROBE, FAULT only (no I\textsuperscript{2}C) \\
+\texttt{make seeds} & 100-seed placement and timing sweep \\
+\texttt{make asic-estimate} & gate count of the core \\
+\texttt{make datasheet} & this document \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Development builds for oscillator and entropy characterization are
+described in the repository's README; they are not part of this product.
+
+% =====================================================================
+\section*{Revision history}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}l l X@{}}
+\toprule
+\textbf{Rev.} & \textbf{Date} & \textbf{Changes} \\
+\midrule
+0.5 & December 2026 & First public release. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\vfill
+\noindent\begin{minipage}{\linewidth}
+\footnotesize
+\textbf{Disclaimer.} This is a provisional datasheet for a product under
+development. Specifications marked \TBD\ or ``target'' are not guaranteed.
+Angst has not been certified to any standard.
+
+\textbf{Copyright and licence.} \textcopyright\ 2026 Lone Dynamics
+Corporation. All rights reserved. Lone Semiconductor (lonesemi.com) is a
+division of Lone Dynamics Corporation. The Angst RTL, test bench, gateware
+and this document are released under the LDOL:
+
+\smallskip
+\begin{minipage}{\linewidth}\scriptsize
+Redistribution and use in source, binary or physical forms, with or without
+modification, is permitted provided that the following condition is met:
+redistributions of source code must retain the above copyright notice, this
+list of conditions and the following disclaimer.
+THIS HARDWARE, SOFTWARE, DATA AND/OR DOCUMENTATION (``THE ASSETS'') IS
+PROVIDED ``AS IS'' WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED,
+INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY
+ARISING FROM, OUT OF OR IN CONNECTION WITH THE ASSETS OR THE USE OR OTHER
+DEALINGS IN THE ASSETS. USE AT YOUR OWN RISK.
+\end{minipage}
+\end{minipage}
+
+\end{document}

@@ -1,0 +1,25 @@
+% Copyright (c) 2026 Lone Dynamics Corporation. All rights reserved.
+% Angst is released under the LDOL; see LICENSE.md.
+% Lone Semiconductor "LS" logo, drawn from the geometry of assets/lonesemi.svg
+% (units: 1/1000 of the SVG user unit, y axis flipped).
+%
+%   \lslogo{<size>}{<foreground>}{<background>}
+%
+% <size> is the edge length of the square background, e.g. 12mm.
+
+\newcommand{\lslogo}[3]{%
+  \begin{tikzpicture}[x=#1/5.6, y=#1/5.6, baseline=(lsbase)]
+    \coordinate (lsbase) at (0,0);
+    \fill[#3] (0,0) rectangle (5.6,5.6);
+    \begin{scope}[shift={(-7.15,10.27)}]
+      \fill[#2] (7.858,-6.080) rectangle (8.620,-8.366);
+      \fill[#2] (7.858,-7.604) rectangle (10.144,-8.366);
+      \fill[#2] (10.163,-7.203) -- (9.894,-6.933) -- (11.510,-5.317)
+                -- (12.049,-5.856) -- (10.432,-7.472) -- cycle;
+      \fill[#2] (11.778,-8.280) -- (11.508,-8.549) -- (9.892,-6.933)
+                -- (10.431,-6.394) -- (12.047,-8.011) -- cycle;
+      \fill[#2] (11.778,-7.742) -- (12.047,-8.012) -- (10.431,-9.628)
+                -- (9.892,-9.089) -- (11.509,-7.473) -- cycle;
+    \end{scope}
+  \end{tikzpicture}%
+}

@@ -1,0 +1,218 @@
+# Angst
+
+Angst is an openly licensed, auditable ring-oscillator true random number
+generator. It is designed as a small ASIC (provisional packages SOP-8,
+DFN-8, QFN-12), and the same RTL runs as gateware on the Lattice
+iCE40LP384, for example as a physically independent second entropy source
+next to a microcontroller.
+
+**Datasheet:** `make datasheet` builds the provisional datasheet
+(`build/angst-datasheet.pdf`) from `doc/datasheet/`. It is the reference for
+pins, timing, registers and usage.
+
+> **Status:** the RTL is complete, lint-clean, simulated with fault
+> injection and fits the iCE40LP384. The ASIC uses exactly the gateware
+> configuration, so every function of the device can be tested on the FPGA.
+> **Angst has not yet been characterized on hardware, and no entropy claim
+> is made yet:** the health-test cutoffs use a placeholder min-entropy of
+> H = 0.5 bit per raw bit until the noise source has been measured and
+> assessed.
+
+## Interface
+
+| Pin | Function |
+|---|---|
+| CLK | any frequency from 0.65 to 75 MHz (iCE40LP384), range set in CONFIG.FWIN; dedicated oscillator recommended, host clock (including RC and fractional-divider clocks) supported |
+| OUT | raw random bit |
+| STROBE | toggles once per released bit; sample OUT on any edge |
+| FAULT | push-pull, active high; low only while bits may be used; **pull up on the host side** (an MCU's internal pull-up is fine) |
+| SCL, SDA | I2C target at 0x15 (provisional): status, CLEAR, configuration. f_SCL <= f_clk/16; START/STOP setup and hold >= 12 clocks (400 kHz needs f_clk >= 20 MHz) |
+
+There is no buffer: OUT holds each bit until the next one (about 58 µs at
+the estimated LP384 oscillator frequencies), so a pin-change interrupt, a
+PIO state machine or polling all work, on any MCU. A missed edge only drops a
+bit; a bit is never read twice.
+
+Registers: `0x0` ID (0x41), `0x1` VERSION ({revision, register map}: 0x06
+for the gateware), `0x2` STATUS (normal: 0xC1), `0x3` COMMAND (0x01 = CLEAR,
+a functional reset), `0x4` CONFIG (reset 0x00; write, then CLEAR):
+
+* bits 5:4 **FWIN**, system-clock range: 0 = 42–75 MHz, 1 = 10.5–42 MHz,
+  2 = 2.6–10.5 MHz, 3 = 0.65–2.6 MHz (frequency-monitor window 8192, 2048,
+  512, 128 clocks). The ranges overlap with a margin of about 1.65x, so any
+  clock frequency works, including RC oscillators.
+* bits 3:2 **DIV**, N = 4096 · 2^DIV RO2 periods per bit (only every
+  2^DIV-th sample is used).
+
+Both settings fail safe: a wrong FWIN gives C_FREQ, and DIV only lengthens
+the accumulation. Neither affects I2C, so a wrong value can always be
+corrected.
+
+## Architecture
+
+```
+ RO1 --+--> eRO sampler: RO1 sampled every N RO2 periods --> raw bits
+ RO2 --+        |                                              |
+       +--> frequency monitor (both ROs, system clock)         v
+                                                        health tests
+                                                        RCT, APT, periodicity
+                          startup / sticky alarm / output gate <--+
+                          OUT, STROBE, FAULT        I2C <-> registers
+ CLK -> system clock for everything except the oscillators
+```
+
+* **Noise source:** elementary ring-oscillator TRNG (eRO), which has a
+  published stochastic model (Baudet, Lubicz, Micolod, Tassiaux, "On the
+  Security of Oscillator-Based Random Number Generators", Journal of
+  Cryptology 24(2):398–425, 2011, doi:10.1007/s00145-010-9089-3).
+* **Health tests:** NIST SP 800-90B repetition count and adaptive
+  proportion, plus a rotating periodicity test (lags 2–9) that catches
+  oscillator injection locking, which the two standard tests miss. A
+  frequency monitor checks both oscillators against the system clock.
+* **Startup:** CLEAR resets the tests and the monitor, so every startup
+  decision is based on fresh samples only (at least 1024).
+* **Clock-loss detector**, clocked by RO2: forces FAULT high if CLK stops.
+* **I2C SDA hold:** an SDA change within 4 clocks after SCL falls is not
+  taken as START or STOP, so slow SCL falling edges (up to 80 ns at 50 MHz)
+  and controllers with zero data hold time work (`sim/tb_i2c.v`).
+* **Raw output:** no conditioning; the host extracts according to the
+  assessed min-entropy (e.g. with a universal hash).
+
+## FPGA builds
+
+The production gateware is the device configuration. FPGA-only additions,
+all selected when the bitstream is built:
+
+* **Host clock** (`make bit CLKSRC=host`): clock from CLK_HOST instead of
+  CLK.
+* **Clock divider** (`make bit CLKDIV=2`, also 4 or 8): divides the board
+  oscillator, for oscillators faster than 75 MHz.
+* **Machdyne Winzig** (`make bit BOARD=winzig`): `syn/ice40/angst_winzig.pcf`,
+  Winzig's 100 MHz oscillator divided by 2. Signals on the PMOD header (OUT
+  A9, STROBE A3, FAULT A7, SCL A8, SDA A1; CLK_HOST A2), TP1/TP2 on
+  GPIO0/GPIO2. Add the FAULT and I2C pull-ups on the host side; leave GPIO5
+  and the LED unused (next to RO2).
+* **Machdyne Zwölf LS20** (`make bit BOARD=ls20`): `syn/ice40/angst_ls20.pcf`,
+  48 MHz oscillator (FWIN = 0, no configuration needed). The module has four
+  GPIOs: OUT on GPIOA, STROBE on GPIOD, FAULT on GPIOB, CLK_HOST on GPIOC.
+  There is no I2C (SCL/SDA sit on unconnected pads with internal pull-ups);
+  an alarm is cleared by reconfiguring the FPGA or power cycling.
+* **Characterization build** (`make char`; load into SRAM only, never NVCM),
+  for measuring the oscillators and the entropy against accumulation time:
+  * RO1/128 and RO2/128 on pins 18 and 20 (TP1/TP2 in the datasheet);
+  * CONFIG bits 1:0 `LOW`: sample every 4096 >> LOW RO2 periods (N = 512 at
+    LOW = 3; with DIV, N spans 512 to 32768). FAULT is held high while
+    LOW != 0, but bits keep flowing on OUT/STROBE for capture;
+  * no I2C SDA hold (to fit; for lab use on a short bus);
+  * `angst_core` parameter `HAS_LOW = 1`; LOW reads 0 in every other build.
+
+## Results
+
+| | |
+|---|---|
+| iCE40LP384 production build | **367 / 384 logic cells (96%)**, incl. 8 guard cells |
+| iCE40LP384 characterization build | 377 / 384 (98%) |
+| Placement robustness | 99 / 100 placer seeds route (default: 100/100 for LS20, 96/100 for Winzig) |
+| Worst fmax over 100 seeds | system clock 87.8 MHz (specified up to 75); RO1 domain 164.5 MHz; RO2 domain 151.7 MHz |
+| Estimated oscillator frequencies (LP384) | RO1 ~100 MHz, RO2 ~70 MHz; to be confirmed by measurement |
+| Core, generic gates | 180 flip-flops + ~1020 simple gates, about 2.1 kGE |
+| GF180MCU macro (`asic/`) | 758 cells, 0.062 mm² (249 × 249 µm); timing, DRC (Magic) and LVS clean |
+| Simulation | all scenarios pass in both builds, incl. FWIN, DIV, clock loss, I2C bus recovery, clock sweep 1–72 MHz; I2C timing test (slow SCL edges, START hold, 1–72 MHz) |
+
+## iCE40LP384 pinout (QN32)
+
+| Pin | Pad | Signal |
+|---|---|---|
+| 19 | IOR_35_GBIN3 | CLK (dedicated oscillator) |
+| 6 | IOL_4B_GBIN7 | CLK_HOST (optional host clock, `make bit CLKSRC=host`) |
+| 1 | IOL_2B | OUT |
+| 2 | IOL_2A | STROBE |
+| 7 | IOL_5B | FAULT |
+| 5 | IOL_4A | SCL |
+| 8 | IOL_5A_GBIN6 | SDA |
+| 18 | IOR_34 | TP1: RO1/128 in the characterization build, low otherwise |
+| 20 | IOR_36_GBIN2 | TP2: RO2/128 in the characterization build, low otherwise |
+
+`syn/ice40/angst_lp384_qn32.pcf` is authoritative; the datasheet's pin table
+and figure are generated from it (`tools/pcf2tex.py`). Leave pins 26 and 27
+unused (next to RO2); pins 12–15 are the configuration SPI. Pin names follow
+the ICE40LP384-SG32 pin list; cross-check them against Lattice's pinout file
+when designing a board.
+
+The oscillators have fixed placement (`syn/ice40/place.ys`, generated by
+`tools/gen_place.py`): RO1 in tile X1/Y1, RO2 in X6/Y8, each tile completed
+with inert guard cells so that no system-clock logic sits next to an
+oscillator. Changing the placement changes the noise source.
+
+## ASIC flow
+
+`asic/` takes the core through an open-source RTL-to-GDS flow (Yosys,
+OpenROAD, Magic, Netgen) for a PDK in `pdks/` (currently GF180MCU); see
+`asic/README.md`.
+
+```
+make -f asic/Makefile all       # synth, pnr, gds, drc, lvs (PDK installed)
+```
+
+Design rules that keep the core portable:
+
+* `rtl/core/` is plain Verilog-2005: async-assert / sync-deassert resets,
+  explicit synchronizers, no vendor primitives, no initial values, no
+  latches, no tri-states.
+* Technology-specific parts are only in `rtl/prim/<tech>/`, `pdks/<pdk>/rtl/`
+  and the top levels (ring oscillator, guard cells, POR, pads).
+* `REV` (VERSION[7:4]) distinguishes the gateware (0) from silicon revisions.
+* STA: RO1 → capture flop and `ero_bit` → system clock are intentionally
+  asynchronous (false path / max-delay).
+
+## Repository layout
+
+```
+rtl/core/          technology-independent core, I2C target, clock-loss detector
+rtl/prim/generic/  synchronizers, reset bridge
+rtl/prim/ice40/    ring oscillator, guard cells (iCE40 primitives)
+rtl/prim/sim/      behavioural ring oscillator with jitter and fault injection
+rtl/top/           iCE40 top level
+syn/ice40/         synthesis script, fixed placement, pin files
+sim/               self-checking testbenches (core with I2C controller, I2C timing)
+doc/datasheet/     LaTeX datasheet, logo (TikZ), assets
+tools/             cutoff calculator, placement generator, seed sweep,
+                   pin-table generator for the datasheet
+asic/              ASIC top level and RTL-to-GDS flow
+pdks/              PDK settings and process-specific ring oscillators
+```
+
+## Building
+
+```
+make lint             # verilator -Wall on the core
+make sim              # core testbench (both builds) and I2C timing test
+make bit              # LP384 bitstream -> build/angst_lp384.bin
+make bit CLKSRC=host  # test bitstream clocked from CLK_HOST
+make bit BOARD=winzig # Machdyne Winzig (100 MHz / 2, PMOD pinout)
+make bit BOARD=ls20   # Machdyne Zwölf LS20 (48 MHz, no I2C)
+make char             # characterization bitstream (SRAM only, never NVCM)
+make seeds            # 100-seed placement / timing sweep
+make asic-estimate    # generic gate count of the core
+make datasheet        # build/angst-datasheet.pdf
+```
+
+Tools: Yosys, nextpnr-ice40, icepack, Icarus Verilog, Verilator, and
+latexmk with a TeX Live that has TikZ, tikz-timing and draftwatermark. With
+YoWASP use
+`make YOSYS=yowasp-yosys NEXTPNR=yowasp-nextpnr-ice40 ICEPACK=yowasp-icepack`.
+Tested with Yosys 0.71 and nextpnr 0.11.1.
+
+## Standards goals
+
+Met by design and shown without paid laboratory testing (open RTL, published
+raw data, NIST's open-source entropy-assessment tool): NIST SP 800-90B, the
+BSI AIS 20/31 v3.0 reference (PTG.2-style criteria), the I2C-bus
+specification (standard and fast mode), reproducible gateware, open-source
+hardware. No certification is claimed. See the datasheet, section
+"Standards and compliance goals".
+
+## License
+
+Copyright (c) 2026 Lone Dynamics Corporation. All rights reserved.
+Released under the Lone Dynamics Open License (LDOL); see `LICENSE.md`.

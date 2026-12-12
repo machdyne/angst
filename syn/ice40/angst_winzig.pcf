@@ -1,0 +1,20 @@
+# Copyright (c) 2026 Lone Dynamics Corporation. All rights reserved.
+# Angst is released under the LDOL; see LICENSE.md.
+#
+# Angst on the Machdyne Winzig logic module (iCE40LP384-SG32).
+# Winzig has a 100 MHz oscillator on pin 29: build with CLKDIV=2 (50 MHz),
+# e.g.  make bit BOARD=winzig
+# Signals are on the PMOD header (same FPGA pins as the default .pcf):
+#   OUT PMOD_A9, STROBE PMOD_A3, FAULT PMOD_A7, SCL PMOD_A8, SDA PMOD_A1,
+#   CLK_HOST PMOD_A2 (CLKSRC=host only); TP1/TP2 on GPIO0/GPIO2.
+# External: FAULT pull-up and I2C pull-ups (host side).
+# Leave GPIO5 (pin 26) and the LED (pin 27) unused: next to RO2.
+set_io clk_osc  29   # IOT_49_GBIN0  (Winzig CLK_100)
+set_io clk_host  6   # IOL_4B_GBIN7  (PMOD_A2)
+set_io out       1   # IOL_2B        (PMOD_A9)
+set_io strobe    2   # IOL_2A        (PMOD_A3)
+set_io fault     7   # IOL_5B        (PMOD_A7)
+set_io scl       5   # IOL_4A        (PMOD_A8)
+set_io sda       8   # IOL_5A_GBIN6  (PMOD_A1)
+set_io char_p1  18   # IOR_34        (GPIO0; CHAR build only)
+set_io char_p2  20   # IOR_36_GBIN2  (GPIO2; CHAR build only)

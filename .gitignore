@@ -1,0 +1,35 @@
+# build outputs (bitstreams, ASIC results, simulation, datasheet)
+build/
+
+# simulation
+*.vcd
+*.fst
+*.vvp
+
+# Python
+__pycache__/
+*.py[cod]
+
+# LaTeX
+*.aux
+*.log
+*.out
+*.toc
+*.fls
+*.fdb_latexmk
+*.synctex.gz
+
+# Magic / Netgen / OpenROAD scratch
+*.ext
+*.sim
+*.nodes
+comp.out
+
+# editors and OS
+*~
+*.swp
+.*.swp
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
