@@ -38,7 +38,7 @@
 \input{pinouts}
 \input{lp384_pins}   % generated from the .pcf by tools/pcf2tex.py
 
-\newcommand{\docrev}{0.5}
+\newcommand{\docrev}{0.6}
 \newcommand{\docdate}{December 2026}
 \newcommand{\TBD}{\textcolor{lsgrey}{TBD}}
 \newcommand{\sig}[1]{\textsf{\textbf{#1}}}
@@ -170,8 +170,10 @@ gateware (Part~II) are built from the same RTL in the same configuration.
 \section*{Document status}
 This is a \textbf{provisional} datasheet for a device in development. The RTL
 has been simulated with fault injection and implemented on the Lattice
-iCE40LP384 FPGA. No silicon exists yet. Electrical values are marked as
-\emph{design targets} or \TBD. \textbf{No entropy claim is made yet}: the
+iCE40LP384 FPGA, where a first hardware test has passed
+(Section~\ref{sec:entropy}). No silicon exists yet. Electrical values are
+marked as \emph{design targets} or \TBD. \textbf{No entropy claim is made
+yet}: the
 health-test cutoffs use a placeholder min-entropy of $H = 0.5$ bit per raw
 bit until the noise source has been characterized and assessed
 (Section~\ref{sec:entropy}).
@@ -272,10 +274,10 @@ $I_{DD}$ & Supply current, running & \TBD & \TBD & \TBD & mA \\
 \end{tabularx}
 \end{center}
 
-\emph{Reference (iCE40LP384 implementation, estimated from the timing model):}
-$f_{RO1}\approx 100$\,MHz, $f_{RO2}\approx 70$\,MHz, hence
-$t_{BIT}\approx 58$\,\textmu s, $R_{RAW}\approx 17$\,kbit/s and
-$t_{START}\approx 60$\,ms. These numbers must be confirmed by measurement.
+\emph{Reference (iCE40LP384 implementation):} $f_{RO2} = 70.85$\,MHz
+measured on one board at room temperature, hence $t_{BIT} = 57.8$\,\textmu s,
+$R_{RAW} = 17.3$\,kbit/s and $t_{START}\approx 59$\,ms; $f_{RO1}\approx
+100$\,MHz estimated from the timing model.
 
 % =====================================================================
 \section{Functional description}
@@ -558,8 +560,28 @@ must condition them with an extractor sized to $H$, for example a
 Toeplitz (universal-hash) extractor that keeps an information-theoretic
 argument, or a cryptographic hash.
 
-$H$ is not yet established. The assessment, on the FPGA and on silicon,
-consists of:
+\textbf{First hardware test} (iCE40LP384 on a Machdyne Winzig,
+50\,MHz system clock, $N = 4096$, room temperature, one board, $10^6$ raw
+bits; record and raw data in \texttt{doc/measurements/} of the repository):
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{52mm} X@{}}
+\toprule
+Health tests & startup passed; no alarm and no lost bits during the capture \\
+I\textsuperscript{2}C & ID 0x41, VERSION 0x06, STATUS 0xC1, CONFIG 0x00 \\
+$f_{RO2}$, $R_{RAW}$ & 70.85\,MHz, 17.3\,kbit/s \\
+Bias & $P(1) = 0.4795$, constant over the capture \\
+Dependence & none found (Markov, autocorrelation, runs, 8-bit patterns) \\
+SP 800-90B IID track & all IID tests passed; estimate $H = 0.938$ \\
+SP 800-90B non-IID track & minimum 0.819 (compression estimator); others 0.91--0.99 \\
+\bottomrule
+\end{tabularx}
+\end{center}
+This shows a working noise source whose output resembles a slightly biased
+IID source. It does not establish $H$: statistical estimators give an upper
+bound and cannot separate jitter from complex deterministic behaviour, so the
+cutoffs keep the placeholder $H = 0.5$.
+
+The full assessment, on the FPGA and on silicon, consists of:
 \begin{enumerate}[leftmargin=*]
   \item measure $f_{RO1}$, $f_{RO2}$ over temperature and supply
         (on the FPGA, with the characterization build in the repository);
@@ -775,6 +797,7 @@ Logic cells & 367 / 384 (96\,\%), incl.\ 8 guard cells \\
 Placement robustness & 99 / 100 placer seeds route (\texttt{make seeds}) \\
 Worst $f_{max}$ (100 seeds) & system clock 87.8\,MHz (specified up to 75\,MHz); RO1 domain 164.5\,MHz; RO2 domain 151.7\,MHz \\
 Ring oscillators & RO1 5 stages, tile X1/Y1; RO2 7 stages, tile X6/Y8 (fixed placement, guard cells) \\
+Measured (one board) & $f_{RO2}$ 70.85\,MHz; 17.3\,kbit/s at $N = 4096$ (Section~\ref{sec:entropy}) \\
 \bottomrule
 \end{tabular}
 \end{center}
@@ -840,7 +863,7 @@ before layout.
 \texttt{make bit} & production bitstream \texttt{build/angst\_lp384.bin} (clock on \sig{CLK}) \\
 \texttt{make bit CLKSRC=host} & test bitstream clocked from \sig{CLK\_HOST} \\
 \texttt{make bit CLKDIV=2} & divide the board oscillator (1, 2, 4, 8) \\
-\texttt{make bit BOARD=winzig} & Machdyne Winzig: pins on its PMOD header, 100\,MHz\,/\,2 \\
+\texttt{make bit BOARD=winzig} & Machdyne Winzig: pins on its 8-pin GPIO header, 100\,MHz\,/\,2 \\
 \texttt{make bit BOARD=ls20} & Machdyne Zw\"olf LS20: 48\,MHz; OUT, STROBE, FAULT only (no I\textsuperscript{2}C) \\
 \texttt{make seeds} & 100-seed placement and timing sweep \\
 \texttt{make asic-estimate} & gate count of the core \\
@@ -860,6 +883,7 @@ described in the repository's README; they are not part of this product.
 \textbf{Rev.} & \textbf{Date} & \textbf{Changes} \\
 \midrule
 0.5 & December 2026 & First public release. \\
+0.6 & December 2026 & First hardware test results (iCE40LP384); Winzig build on the 8-pin GPIO header. \\
 \bottomrule
 \end{tabularx}
 \end{center}

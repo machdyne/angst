@@ -1,7 +1,8 @@
 # Angst
 
 Angst is an openly licensed, auditable ring-oscillator true random number
-generator. It is designed as a small ASIC (provisional packages SOP-8,
+generator by Lone Semiconductor (lonesemi.com), a division of Lone Dynamics
+Corporation. It is designed as a small ASIC (provisional packages SOP-8,
 DFN-8, QFN-12), and the same RTL runs as gateware on the Lattice
 iCE40LP384, for example as a physically independent second entropy source
 next to a microcontroller.
@@ -13,10 +14,13 @@ pins, timing, registers and usage.
 > **Status:** the RTL is complete, lint-clean, simulated with fault
 > injection and fits the iCE40LP384. The ASIC uses exactly the gateware
 > configuration, so every function of the device can be tested on the FPGA.
-> **Angst has not yet been characterized on hardware, and no entropy claim
-> is made yet:** the health-test cutoffs use a placeholder min-entropy of
-> H = 0.5 bit per raw bit until the noise source has been measured and
-> assessed.
+> **First hardware test passed** (Machdyne Winzig, 2026-12-13): RO2 runs at
+> 70.9 MHz, 17.3 kbit/s, and 10^6 raw bits pass the NIST SP 800-90B IID
+> tests with an estimate of 0.94 bit per raw bit (see
+> [First hardware test](#first-hardware-test)). **No entropy claim is made
+> yet:** one board and one capture are not a characterization, and the
+> health-test cutoffs keep a placeholder min-entropy of H = 0.5 bit per raw
+> bit until the noise source has been assessed.
 
 ## Interface
 
@@ -28,8 +32,8 @@ pins, timing, registers and usage.
 | FAULT | push-pull, active high; low only while bits may be used; **pull up on the host side** (an MCU's internal pull-up is fine) |
 | SCL, SDA | I2C target at 0x15 (provisional): status, CLEAR, configuration. f_SCL <= f_clk/16; START/STOP setup and hold >= 12 clocks (400 kHz needs f_clk >= 20 MHz) |
 
-There is no buffer: OUT holds each bit until the next one (about 58 µs at
-the estimated LP384 oscillator frequencies), so a pin-change interrupt, a
+There is no buffer: OUT holds each bit until the next one (58 µs measured
+on the LP384), so a pin-change interrupt, a
 PIO state machine or polling all work, on any MCU. A missed edge only drops a
 bit; a bit is never read twice.
 
@@ -88,10 +92,10 @@ all selected when the bitstream is built:
 * **Clock divider** (`make bit CLKDIV=2`, also 4 or 8): divides the board
   oscillator, for oscillators faster than 75 MHz.
 * **Machdyne Winzig** (`make bit BOARD=winzig`): `syn/ice40/angst_winzig.pcf`,
-  Winzig's 100 MHz oscillator divided by 2. Signals on the PMOD header (OUT
-  A9, STROBE A3, FAULT A7, SCL A8, SDA A1; CLK_HOST A2), TP1/TP2 on
-  GPIO0/GPIO2. Add the FAULT and I2C pull-ups on the host side; leave GPIO5
-  and the LED unused (next to RO2).
+  Winzig's 100 MHz oscillator divided by 2. Signals on the 8-pin GPIO header
+  (1 OUT, 2 STROBE, 3 FAULT, 4 SCL, 5 SDA, 7 GND); CLK_HOST on PMOD A2,
+  TP1/TP2 (characterization build) on PMOD A9/A3. Add the FAULT and I2C
+  pull-ups on the host side; leave GPIO5 and the LED unused (next to RO2).
 * **Machdyne Zwölf LS20** (`make bit BOARD=ls20`): `syn/ice40/angst_ls20.pcf`,
   48 MHz oscillator (FWIN = 0, no configuration needed). The module has four
   GPIOs: OUT on GPIOA, STROBE on GPIOD, FAULT on GPIOB, CLK_HOST on GPIOC.
@@ -114,10 +118,35 @@ all selected when the bitstream is built:
 | iCE40LP384 characterization build | 377 / 384 (98%) |
 | Placement robustness | 99 / 100 placer seeds route (default: 100/100 for LS20, 96/100 for Winzig) |
 | Worst fmax over 100 seeds | system clock 87.8 MHz (specified up to 75); RO1 domain 164.5 MHz; RO2 domain 151.7 MHz |
-| Estimated oscillator frequencies (LP384) | RO1 ~100 MHz, RO2 ~70 MHz; to be confirmed by measurement |
+| Oscillator frequencies (LP384) | RO2 **70.85 MHz measured** (Winzig, room temperature; estimate ~70); RO1 ~100 MHz estimated, not yet measured |
+| Raw bit rate (N = 4096) | **17.3 kbit/s measured** |
 | Core, generic gates | 180 flip-flops + ~1020 simple gates, about 2.1 kGE |
 | GF180MCU macro (`asic/`) | 758 cells, 0.062 mm² (249 × 249 µm); timing, DRC (Magic) and LVS clean |
 | Simulation | all scenarios pass in both builds, incl. FWIN, DIV, clock loss, I2C bus recovery, clock sweep 1–72 MHz; I2C timing test (slow SCL edges, START hold, 1–72 MHz) |
+
+## First hardware test
+
+Machdyne Winzig, production bitstream (`make bit BOARD=winzig`, 50 MHz,
+N = 4096), 10^6 raw bits captured with a Machdyne Werkzeug
+(`tools/werkzeug/`), room temperature, one board. Full record, raw data and
+tool output: [`doc/measurements/2026-12-13-winzig/`](doc/measurements/2026-12-13-winzig/).
+
+| | |
+|---|---|
+| Startup and health tests | FAULT low after startup, no alarm, no lost bits |
+| I2C | ID 0x41, VERSION 0x06, STATUS 0xC1 (healthy, ready, no alarm), CONFIG 0x00 |
+| RO2, bit rate | 70.85 MHz, 17.30 kbit/s |
+| Bias | P(1) = 0.4795, stable over the capture (RO1 duty cycle at the capture flop) |
+| Dependence | none found: Markov, autocorrelation (22 lags), run lengths, 8-bit patterns |
+| NIST SP 800-90B, IID track | all IID tests passed; **H = 0.938 bit per raw bit** (MCV) |
+| NIST SP 800-90B, non-IID track | minimum 0.819 (compression estimator); others 0.91–0.99 |
+
+This shows that the design works on hardware and that one capture looks like
+a slightly biased IID source. It is not an entropy claim: statistical
+estimators give an upper bound and cannot separate jitter from complex
+deterministic behaviour. Next: RO1 frequency, H against N (characterization
+build), the restart test, longer captures, temperature and supply variation,
+more boards, jitter measurement and the eRO model.
 
 ## iCE40LP384 pinout (QN32)
 
@@ -176,8 +205,11 @@ rtl/top/           iCE40 top level
 syn/ice40/         synthesis script, fixed placement, pin files
 sim/               self-checking testbenches (core with I2C controller, I2C timing)
 doc/datasheet/     LaTeX datasheet, logo (TikZ), assets
+doc/measurements/  hardware test records with raw data
 tools/             cutoff calculator, placement generator, seed sweep,
-                   pin-table generator for the datasheet
+                   pin-table generator for the datasheet, capture host tool,
+                   raw-data statistics
+tools/werkzeug/    capture firmware for the Machdyne Werkzeug (RP2040)
 asic/              ASIC top level and RTL-to-GDS flow
 pdks/              PDK settings and process-specific ring oscillators
 ```
@@ -189,7 +221,7 @@ make lint             # verilator -Wall on the core
 make sim              # core testbench (both builds) and I2C timing test
 make bit              # LP384 bitstream -> build/angst_lp384.bin
 make bit CLKSRC=host  # test bitstream clocked from CLK_HOST
-make bit BOARD=winzig # Machdyne Winzig (100 MHz / 2, PMOD pinout)
+make bit BOARD=winzig # Machdyne Winzig (100 MHz / 2, 8-pin GPIO header)
 make bit BOARD=ls20   # Machdyne Zwölf LS20 (48 MHz, no I2C)
 make char             # characterization bitstream (SRAM only, never NVCM)
 make seeds            # 100-seed placement / timing sweep
@@ -202,6 +234,14 @@ latexmk with a TeX Live that has TikZ, tikz-timing and draftwatermark. With
 YoWASP use
 `make YOSYS=yowasp-yosys NEXTPNR=yowasp-nextpnr-ice40 ICEPACK=yowasp-icepack`.
 Tested with Yosys 0.71 and nextpnr 0.11.1.
+
+## Capturing raw bits
+
+`tools/werkzeug/` is capture firmware for the Machdyne Werkzeug (RP2040) and
+`tools/angst_capture.py` the host tool: raw bits, FAULT monitoring, register
+access and restart captures, written in the input format of the NIST
+SP 800-90B tools. See `tools/werkzeug/README.md`. `tools/raw_stats.py` gives
+quick statistics of a capture (bias, dependence, runs) before the NIST tools.
 
 ## Standards goals
 
