@@ -37,16 +37,16 @@ inverters for clock inverters), so `pnr.tcl` restores the original cells after
 each optimization step and checks the loops structurally (every stage driven
 by the previous one, no inserted buffers).
 
-## Results (GF180MCU, 2026-12-08)
+## Results (GF180MCU, register map 7, 2026-12-13)
 
 | | |
 |---|---|
-| Cells after synthesis | 758 (180 flip-flops, 108 oscillator cells), 22 769 µm² |
-| Macro | **248.9 × 248.9 µm = 0.062 mm²**, 53 % utilization |
-| Timing (typical, extracted parasitics) | clk slack +11.2 ns at 50 MHz; RO1 +4.3 ns; RO2 +4.9 ns; hold +0.8 ns |
+| Cells after synthesis | 762 (183 flip-flops, 108 oscillator cells), 23 028 µm² |
+| Macro | **250.2 × 250.2 µm = 0.063 mm²**, 54 % utilization |
+| Timing (typical, extracted parasitics) | clk slack +11.4 ns at 50 MHz; RO1 +4.6 ns; RO2 +4.2 ns; hold +0.8 ns |
 | Routing | 0 detailed-route violations |
-| DRC (Magic, full) | 0 errors (deck verified with an injected violation) |
-| LVS (Netgen) | circuits match uniquely |
+| DRC (Magic, full) | 0 errors on the register-map-6 core (2026-12-08; deck verified with an injected violation); not yet re-run for map 7 |
+| LVS (Netgen) | circuits match uniquely on the register-map-6 core; not yet re-run for map 7 |
 | Oscillators (STA estimate) | RO1 ~75 MHz, RO2 ~54 MHz typical; 39 / 28 MHz slow corner, 125 / 90 MHz fast corner |
 
 Tools: Yosys 0.71 (YoWASP), OpenROAD (litex-hub build, March 2024), Magic

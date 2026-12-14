@@ -47,6 +47,8 @@ $(B)/angst_asic.syn.v: $(CORE_SRC) $(ASIC_SRC) asic/scripts/synth.ys.in | $(B)
 pnr: $(B)/angst_asic.def
 $(B)/angst_asic.def: $(B)/angst_asic.syn.v asic/scripts/pnr.tcl asic/scripts/angst_asic.sdc pdks/$(PDK_NAME)/pdk.tcl
 	$(OPENROAD) -exit -no_init asic/scripts/pnr.tcl 2>&1 | tee $(B)/pnr.log | grep -E "^(\[|ANGST)" | grep -vE "^\[(INFO|WARNING) (ODB|IFP|PPL|TAP|PDN|GPL|DPL|GRT|DRT|CTS|RSZ|STA)" ; test -f $@
+	@# some OpenROAD versions also write the routing guides to the working directory
+	@rm -f route.guide
 
 gds: $(B)/angst_asic.gds
 $(B)/angst_asic.gds: $(B)/angst_asic.def asic/scripts/gds.tcl

@@ -9,10 +9,15 @@ Standard library only (Linux). Examples:
   angst_capture.py cap 1000000 -o raw.bin              # one bit per byte (0/1)
   angst_capture.py cap 1000000 -o raw.bin --packed     # 8 bits per byte, MSB first
   angst_capture.py restart 1000 1000 -o restart.bin    # needs CRESET wired
+  angst_capture.py low 2000000 -o low.bin              # jitter measurement
   angst_capture.py read 2 | write 4 0x04 | clear
 
 The default output (one bit per byte) is the input format of the NIST
 SP 800-90B tools:  ea_non_iid -v raw.bin 1   and   ea_restart -v restart.bin 1
+and of tools/jitter_fit.py (low.bin, with --n 64 << DIV).
+
+'low' sets CONFIG.LOW (and DIV), captures the samples (FAULT is high in LOW
+mode by design), then restores CONFIG = 0 and sends CLEAR.
 """
 import argparse
 import os
@@ -123,6 +128,10 @@ def main():
     p.add_argument("bits", type=int)
     p.add_argument("-o", "--output", required=True)
     p.add_argument("--packed", action="store_true")
+    p = sub.add_parser("low")
+    p.add_argument("bits", type=int)
+    p.add_argument("-o", "--output", required=True)
+    p.add_argument("--div", type=int, default=0, choices=range(4))
     p = sub.add_parser("restart")
     p.add_argument("runs", type=int)
     p.add_argument("bits", type=int)
@@ -157,6 +166,31 @@ def main():
         if n:
             print(summary(unpack(data, n)))
         if end["faults"] or end["overflow"] or end["timeout"]:
+            sys.exit(1)
+    elif a.cmd == "low":
+        r = w.text(f"write 4 {(a.div << 2) | 1}")
+        if not r.startswith("OK"):
+            sys.exit(f"CONFIG write failed ({r}): is I2C connected?")
+        time.sleep(0.05)
+        t0 = time.monotonic()
+
+        def prog(n):
+            n = min(n, a.bits)
+            rate = n / max(1e-6, time.monotonic() - t0)
+            print(f"\r{n}/{a.bits} samples, {rate:.0f} /s", end="", file=sys.stderr)
+
+        w.cmd(f"cap {a.bits}")
+        data, end = w.capture_run(prog)
+        print(file=sys.stderr)
+        w.text("write 4 0")
+        w.text("clear")
+        n = end["bits"]
+        with open(a.output, "wb") as f:
+            write_bits(f, data, n, False)
+        print(f"{a.output}: {n} LOW-mode samples, n = {64 << a.div} RO2 periods each; "
+              f"overflow {end['overflow']}" + (", TIMEOUT" if end["timeout"] else ""))
+        print(f"next: tools/jitter_fit.py {a.output} --n {64 << a.div}")
+        if end["overflow"] or end["timeout"] or n != a.bits:
             sys.exit(1)
     elif a.cmd == "restart":
         w.cmd(f"restart {a.runs} {a.bits}")

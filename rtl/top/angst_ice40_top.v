@@ -96,8 +96,8 @@ module angst_ice40_top #(
 
     // ---------------- core ----------------
     wire p1, p2;
-    // CONFIG.LOW (shorter accumulation) exists only in the CHAR build.
-    angst_core #(.HAS_LOW(CHAR)) u_core (
+    // the characterization build omits the I2C SDA hold (space; lab use)
+    angst_core #(.I2C_HOLD(CHAR ? 0 : 1)) u_core (
         .clk(clk), .arst_n(por_done),
         .ro1(ro1), .ro2(ro2),
         .scl(scl_i), .sda_i(sda_i), .sda_oe(sda_oe),

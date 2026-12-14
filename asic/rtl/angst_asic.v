@@ -10,7 +10,7 @@
 //     POR cell
 //   * the pad ring (I/O cells, ESD)
 //
-// The logic is the production configuration of the gateware (HAS_LOW = 0),
+// The logic is the production configuration of the gateware,
 // with VERSION[7:4] = REV (1 = silicon revision A).
 
 `default_nettype none
@@ -34,7 +34,7 @@ module angst_asic #(
     angst_ro #(.STAGES(RO2_STAGES)) u_ro2 (.en(rst_n), .osc(ro2));
 
     /* verilator lint_off PINCONNECTEMPTY */
-    angst_core #(.HAS_LOW(0), .REV(REV)) u_core (
+    angst_core #(.REV(REV)) u_core (
         .clk(clk), .arst_n(rst_n),
         .ro1(ro1), .ro2(ro2),
         .scl(scl), .sda_i(sda_i), .sda_oe(sda_oe),

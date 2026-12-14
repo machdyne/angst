@@ -6,10 +6,10 @@
 // Uses the behavioural ring-oscillator model (rtl/prim/sim/angst_ro.v) and a
 // bit-banged I2C controller (400 kHz). Run twice by sim/run.sh:
 //   CHAR = 0  production configuration (ASIC and LP384 gateware)
-//   CHAR = 1  characterization build (CONFIG.LOW)
+//   CHAR = 1  LP384 characterization build (no I2C SDA hold)
 //
 // To keep simulation time short the eRO divider is reduced (DIV_BITS = 7,
-// N = 128 at DIV = 0)
+// N = 128 at DIV = 0; LOW_BITS = 4, 16 periods in LOW mode)
 // and the model jitter is exaggerated accordingly; the health-test cutoffs
 // and windows are the real ones. Fault patterns for the health tests are
 // forced onto the eRO output (simulation only; the device has no test-data
@@ -51,7 +51,7 @@ module tb_angst_core;
     angst_ro #(.STAGES(5), .STAGE_PS(1000), .JITTER_PS(1500), .SEED(11)) u_ro1 (.en(ro_en), .osc(ro1));
     angst_ro #(.STAGES(7), .STAGE_PS(1000), .JITTER_PS(1500), .SEED(23)) u_ro2 (.en(ro_en), .osc(ro2));
 
-    angst_core #(.DIV_BITS(7), .HAS_LOW(CHAR)) dut (
+    angst_core #(.DIV_BITS(7), .LOW_BITS(4), .I2C_HOLD(CHAR ? 0 : 1)) dut (
         .clk(clk), .arst_n(arst_n), .ro1(ro1), .ro2(ro2),
         .scl(scl), .sda_i(sda), .sda_oe(sda_oe),
         .out_bit(out_bit), .out_tgl(out_tgl), .fault(fault),
@@ -143,7 +143,7 @@ module tb_angst_core;
     integer n_out = 0, n_ones = 0;
 
     always @(posedge clk)
-        if (dut.raw_valid && dut.out_en) begin
+        if (dut.raw_valid && (dut.out_en || dut.test_mode)) begin
             ref_q[ref_wr[15:0]] <= dut.raw_bit;
             ref_wr <= ref_wr + 1;
         end
@@ -170,8 +170,8 @@ module tb_angst_core;
     // it follows the condition one system clock later)
     reg bad_d = 1'b1;
     always @(posedge clk) begin
-        if (!fault && bad_d) fail("FAULT low while alarmed / not ready / DIV off");
-        bad_d <= dut.alarm || !dut.ready || dut.div_off || dut.clk_fault;
+        if (!fault && bad_d) fail("FAULT low while alarmed / not ready / LOW mode");
+        bad_d <= dut.alarm || !dut.ready || dut.test_mode || dut.clk_fault;
     end
 
     // ------------------------------------------------------------------
@@ -265,10 +265,10 @@ module tb_angst_core;
         // ---------------- 1. identification, startup, stream ----------------
         $display("[1] ID, startup, released stream");
         reg_read(3'd0, v); if (v !== 8'h41) fail("ID");
-        reg_read(3'd1, v); if (v !== 8'h06) fail("VERSION");
+        reg_read(3'd1, v); if (v !== 8'h07) fail("VERSION");
         reg_read(3'd4, v); if (v !== CFG_DEF) fail("CONFIG reset value");
         reg_read2(3'd0, v, v2);
-        if (v !== 8'h41 || v2 !== 8'h06) fail("burst read ID, VERSION");
+        if (v !== 8'h41 || v2 !== 8'h07) fail("burst read ID, VERSION");
         if (!fault) fail("FAULT low before startup");
         wait_status(S_HEALTHY, 6000.0, "HEALTHY");
         #(6_000_000);
@@ -353,30 +353,30 @@ module tb_angst_core;
         wait_status(S_FREQ, 3000.0, "C_FREQ with FWIN = 2");
         reg_write(3'd4, 8'h00); do_clear;
         wait_status(S_HEALTHY, 6000.0, "HEALTHY with FWIN = 0");
-        if (CHAR) begin
-            $display("[6c] CHAR: LOW = 3 (N / 8) holds FAULT high, bits still flow");
-            n_before = n_out;
-            reg_write(3'd4, 8'h03);
+        $display("[6c] LOW: FAULT high, raw samples at 2^LOW_BITS, also during alarms");
+        begin : lowtest
+            integer n0, n1;
+            n0 = n_out; #(1_000_000); n0 = n_out - n0;           // DIV 0 rate
+            reg_write(3'd4, 8'h01);
             reg_read(3'd4, v);
-            if (v !== 8'h03) fail("CONFIG.LOW not writable in the CHAR build");
+            if (v !== 8'h01) fail("CONFIG.LOW readback");
             #(1_000);
             reg_read(3'd2, st);
             if (st[S_HEALTHY] || !fault) fail("LOW did not raise FAULT");
-            #(1_000_000);
-            if (n_out - n_before < 300) fail("too few characterization bits with LOW");
-            else $display("  LOW = 3: %0d bits in 1 ms with FAULT high", n_out - n_before);
-            reg_write(3'd4, 8'h00);
-            #(1_000);
+            n1 = n_out; #(1_000_000); n1 = n_out - n1;
+            $display("  bits per ms: normal %0d, LOW %0d", n0, n1);
+            if (n1 < 6 * n0) fail("LOW did not raise the sample rate ~8x");
+            // a stuck source must alarm but samples keep flowing in LOW mode
+            force_pattern(1);
+            #(200_000);
             reg_read(3'd2, st);
-            if (st !== 8'hC1 || fault) fail("clearing LOW did not release FAULT");
-        end else begin
-            $display("[6c] production: LOW ignored");
-            reg_write(3'd4, 8'h03);
-            reg_read(3'd4, v);
-            if (v !== 8'h00) fail("LOW must read 0 in production");
-            #(1_000);
-            reg_read(3'd2, st);
-            if (st !== 8'hC1 || fault) fail("LOW write affected production device");
+            if (!st[S_REP]) fail("LOW: repetition test did not fire on a stuck source");
+            n1 = n_out; #(200_000);
+            if (n_out - n1 < 100) fail("LOW: samples stopped during an alarm");
+            if (!fault) fail("LOW: FAULT low during an alarm");
+            force_pattern(0);
+            reg_write(3'd4, 8'h00); do_clear;
+            wait_status(S_HEALTHY, 6000.0, "HEALTHY after leaving LOW");
         end
         $display("[6b] I2C bus recovery: controller aborts a read with SDA held low");
         // case 0: abort inside ID (0x41) after 3 bits; case 1: abort at the
@@ -402,7 +402,7 @@ module tb_angst_core;
                 else $display("  case %0d: SDA released after %0d clocks", c, stuck);
                 i2c_stop;
                 reg_read(3'd1, v);
-                if (v !== 8'h06) fail("I2C not usable after recovery");
+                if (v !== 8'h07) fail("I2C not usable after recovery");
             end
         end
 

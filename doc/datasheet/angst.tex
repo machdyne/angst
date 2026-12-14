@@ -262,6 +262,8 @@ clock; oscillator-dependent values are estimates until silicon is measured.
 $f_{RO1}$ & RO1 frequency & \TBD & \TBD & \TBD & MHz \\
 $f_{RO2}$ & RO2 frequency & \TBD & \TBD & \TBD & MHz \\
 $N$ & Accumulation, RO2 periods per bit (design), $4096 \cdot 2^{\mathtt{DIV}}$ & 4096 & 4096 & 32768 & -- \\
+$N_{LOW}$ & LOW mode (jitter measurement), $64 \cdot 2^{\mathtt{DIV}}$ (design) & 64 & 64 & 512 & -- \\
+$f_{CLK,LOW}$ & System clock in LOW mode, $\geq f_{RO2}/8$ & 8.9 & -- & -- & MHz (LP384) \\
 $t_{BIT}$ & Bit interval, $N / f_{RO2}$ & \TBD & \TBD & \TBD & \textmu s \\
 $R_{RAW}$ & Raw bit rate, $1/t_{BIT}$ & \TBD & \TBD & \TBD & kbit/s \\
 $t_{SU}$ & \sig{OUT} valid before \sig{STROBE} edge (design) & $1/f_{CLK}$ & -- & -- & ns \\
@@ -296,8 +298,9 @@ oscillator periods; this is the basis of the entropy assessment
 All raw bits pass the following tests, on chip and continuously, before any
 bit is released. The cutoffs below correspond to a claimed
 $H = 0.5$\,bit and a false-alarm probability $\alpha = 2^{-40}$ per test
-evaluation; they will be recomputed after the entropy assessment
-(\texttt{tools/cutoffs.py}) and are fixed in silicon.
+evaluation; they will be recomputed from the credited entropy of the
+assessment (Section~\ref{sec:entropy}, \texttt{tools/cutoffs.py}) and are
+fixed in silicon.
 
 \begin{center}\small
 \begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{38mm} X >{\raggedright\arraybackslash}p{52mm}@{}}
@@ -338,9 +341,11 @@ STOP condition.
 
 \subsection{Configuration}
 \label{sec:config}
-Two settings in CONFIG let the device be adapted to the measured silicon
-and to the system clock. Both \emph{fail safe}: a wrong value can cause an
-alarm or a lower bit rate, never weaker bits. Write CONFIG, then CLEAR.
+Three settings in CONFIG adapt the device to the measured silicon and to
+the system clock, and give access to the jitter measurement. All
+\emph{fail safe}: a wrong value can cause an alarm, a lower bit rate or
+\sig{FAULT}, never weaker bits with \sig{FAULT} low. Write CONFIG, then
+CLEAR.
 
 \begin{itemize}[leftmargin=*]
   \item \texttt{FWIN} selects the system-clock range (Section~\ref{sec:clock}).
@@ -353,6 +358,16 @@ alarm or a lower bit rate, never weaker bits. Write CONFIG, then CLEAR.
         every $2^{\mathtt{DIV}}$-th sample. This raises the entropy per bit
         if the jitter is lower than expected; it never shortens the
         accumulation below 4096.
+  \item \texttt{LOW} selects the jitter-measurement mode: RO1 is sampled
+        every $N_{LOW} = 64 \cdot 2^{\mathtt{DIV}}$ RO2 periods, so close
+        together that successive samples are strongly correlated. The decay
+        of that correlation measures the jitter
+        (Section~\ref{sec:entropy}). While \texttt{LOW} is set,
+        \sig{FAULT} is held high, and \sig{OUT}/\sig{STROBE} carry every
+        raw sample, also while a health test reports an alarm (the tests
+        keep running and STATUS shows their results). The samples are
+        never for use. \texttt{LOW} acts at once; after clearing it, issue
+        CLEAR. It needs $f_{CLK} \geq f_{RO2}/8$.
 \end{itemize}
 
 Values required by a particular silicon revision are given in
@@ -492,10 +507,10 @@ STOP; Angst is then ready for the next transfer.
 \textbf{Addr} & \textbf{Name} & \textbf{Access} & \textbf{Content} & \textbf{Reset} \\
 \midrule
 0x0 & ID       & R   & 0x41 (`A') & 0x41 \\
-0x1 & VERSION  & R   & bits 7:4 revision (0: gateware, 1: silicon revision A, 2: B, \ldots); bits 3:0 register map (6) & 0x06 \\
+0x1 & VERSION  & R   & bits 7:4 revision (0: gateware, 1: silicon revision A, 2: B, \ldots); bits 3:0 register map (7) & 0x07 \\
 0x2 & STATUS   & R   & see below & -- \\
 0x3 & COMMAND  & W   & 0x01 = CLEAR; other values are ignored. Reads 0x00. & -- \\
-0x4 & CONFIG   & R/W & bits 5:4 \texttt{FWIN}: system-clock range (Section~\ref{sec:clock}); bits 3:2 \texttt{DIV}: $N = 4096 \cdot 2^{\mathtt{DIV}}$; other bits reserved, write 0 (Section~\ref{sec:config}) & 0x00 \\
+0x4 & CONFIG   & R/W & bits 5:4 \texttt{FWIN}: system-clock range (Section~\ref{sec:clock}); bits 3:2 \texttt{DIV}: $N = 4096 \cdot 2^{\mathtt{DIV}}$; bit 0 \texttt{LOW}: jitter-measurement mode; other bits reserved, write 0 (Section~\ref{sec:config}) & 0x00 \\
 0x5--0x7 & -- & R & reserved, read 0x00 & 0x00 \\
 \bottomrule
 \end{tabularx}
@@ -534,6 +549,9 @@ In normal operation STATUS reads \textbf{0xC1}.
         and \sig{FAULT}; issue CLEAR and check the restart. The health-test
         logic itself is verified in simulation and on the FPGA; the device
         has no test-data path.
+  \item \textbf{Jitter measurement:} write 0x01 to CONFIG (\texttt{LOW}),
+        capture $2\cdot10^6$ samples from \sig{OUT}/\sig{STROBE}, write
+        0x00 to CONFIG, then CLEAR (Section~\ref{sec:entropy}).
 \end{itemize}
 
 \subsection{Silicon setup sequence}
@@ -546,23 +564,142 @@ this step either works or sees \sig{FAULT}; it never receives weaker bits.
 \toprule
 \textbf{VERSION} & \textbf{CONFIG} & \textbf{Clock ranges} \\
 \midrule
-0x06 (iCE40LP384 gateware) & \texttt{FWIN} per Section~\ref{sec:clock}, DIV\,=\,0 & as in Section~\ref{sec:clock} \\
-0x16 (silicon revision A) & \TBD & \TBD \\
+0x07 (iCE40LP384 gateware) & \texttt{FWIN} per Section~\ref{sec:clock}, DIV\,=\,0 & as in Section~\ref{sec:clock} \\
+0x17 (silicon revision A) & \TBD & \TBD \\
 \bottomrule
 \end{tabular}
 \end{center}
 
 % =====================================================================
-\section{Entropy and extraction}
+\section{Entropy assessment and extraction}
 \label{sec:entropy}
 Angst outputs raw bits whose min-entropy per bit $H$ is below 1. The host
-must condition them with an extractor sized to $H$, for example a
-Toeplitz (universal-hash) extractor that keeps an information-theoretic
-argument, or a cryptographic hash.
+must condition them with an extractor sized to the \emph{credited} $H$, for
+example a Toeplitz (universal-hash) extractor that keeps an
+information-theoretic argument, or a cryptographic hash.
 
-\textbf{First hardware test} (iCE40LP384 on a Machdyne Winzig,
-50\,MHz system clock, $N = 4096$, room temperature, one board, $10^6$ raw
-bits; record and raw data in \texttt{doc/measurements/} of the repository):
+The credited $H$ is not taken from statistical tests on the output. Such
+tests only bound $H$ from above: a deterministic process (oscillator drift,
+supply ripple, coupling between the oscillators) can produce bits that pass
+every test and still be predictable to an adversary who knows or controls
+it. $H$ is instead derived from a physical model, with the one parameter
+that matters measured on each device, through its normal pins.
+
+\subsection{What is credited}
+The noise source is an elementary ring-oscillator TRNG (eRO): RO1 is sampled
+every $N$ periods of RO2. Its timing jitter has several components:
+\begin{itemize}[leftmargin=*]
+  \item \textbf{thermal noise} in the transistors: a fresh, independent
+        random contribution in every period that no one can predict or
+        control. The phase variance it adds grows \emph{linearly} with time
+        (white frequency noise). \textbf{Only this component is credited.}
+  \item flicker noise: grows faster (about quadratically), correlated over
+        long times, partly predictable. Not credited.
+  \item frequency drift (temperature, supply), supply ripple, crosstalk and
+        coupling: deterministic, possibly known to or driven by an
+        adversary. Not credited.
+\end{itemize}
+In the model of Baudet et al.\ (J.~Cryptology 24(2):398--425, 2011) the
+quantity that sets the entropy of a bit is the thermal phase variance $Q$
+accumulated between two samples, in RO1 cycles squared. With the duty cycle
+$d$ of the sampled RO1 and an adversary who knows the exact RO1 phase at the
+previous sample and every non-thermal component, the probability $P_1$ of a
+1 is a wrapped Gaussian integral of width $\sqrt{Q}$, and the credited
+min-entropy per raw bit is the average conditional min-entropy
+\[
+  H = -\log_2 \mathrm{E}\bigl[\max(P_1,\,1-P_1)\bigr],
+\]
+the quantity a seeded extractor requires. The worst-case form of the same
+bound is also reported. $Q$ grows linearly with $N$ (\texttt{DIV}), so $H$
+can be raised at the cost of bit rate.
+
+\subsection{Measuring the thermal jitter (LOW mode)}
+Every device, ASIC or gateware, has the measurement mode \texttt{LOW}
+(Section~\ref{sec:config}); it needs no test pins or probes and no
+external time reference. RO2 is the reference and the sampling flip-flop is
+the same one that produces the production bits, so the measurement sees
+exactly the relative jitter that the model needs. In LOW mode, samples are
+64 RO2 periods apart: for any physically plausible jitter, successive
+samples are then strongly correlated, because the RO1 phase advances by a
+nearly fixed amount $D$ per sample plus a small random step. The host
+analysis (\texttt{tools/jitter\_fit.py}):
+\begin{enumerate}[leftmargin=*]
+  \item reconstructs the RO1 phase from windows of 4 to 128 consecutive
+        samples (the phase that best explains the bits), giving a time-error
+        series of RO1 against RO2;
+  \item computes its Hadamard (second-difference) variance
+        $V(\tau)$, the standard frequency-stability statistic, in which a
+        constant frequency offset and linear drift cancel;
+  \item fits $V(\tau) = 6q + 2a\tau + \beta\tau^2$: white phase noise $q$
+        (window resolution, resolver), white frequency noise $a$ (thermal),
+        flicker $\beta$. Bounded deterministic jitter cannot appear as $a$;
+  \item credits the lowest $a$ of the full capture and its two halves,
+        and computes $Q = a\,N/64$ and $H$ for each \texttt{DIV}.
+\end{enumerate}
+The analysis is verified against synthetic sample streams with known
+thermal, flicker, drift and resolver noise (the tool's built-in self-test):
+the
+thermal term is recovered within 25\,\% (estimates fall low, i.e.\ on the
+safe side), and flicker and drift alone are not credited as thermal. Its
+range covers thermal jitter from below 1\,ps to above 200\,ps per RO2
+period, beyond the plausible range in both directions, so the measurement
+yields a value for any device. A capture of $2\cdot10^6$ samples takes
+about 2\,s at the LP384's 1.1\,Msample/s.
+
+\subsection{Supporting tests}
+The model and the measurement are checked against the device as follows;
+all use only the pins and registers above.
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{40mm} X@{}}
+\toprule
+\textbf{Test} & \textbf{Purpose and pass criterion} \\
+\midrule
+Global vs.\ local noise & LOW captures with the normal supply, a quiet
+  supply (battery and LDO) and injected supply noise. Thermal noise is
+  local: the credited $a$ must not depend on the supply. The lowest value
+  is credited. \\
+Coupling & tones injected on the supply, host-clock sweeps, load changes:
+  $D$ (the RO1/RO2 ratio) and $a$ must not follow them (locking shows up
+  in $D$ and as a collapse of $a$). \\
+Temperature and voltage & LOW captures over the operating range; $H$ is
+  credited at the least favourable corner. \\
+Model vs.\ statistics & NIST SP 800-90B IID and non-IID estimators on
+  production bits at each \texttt{DIV}: the statistical estimates must not
+  fall below the credited $H$; a lower estimate means the model is
+  incomplete and is investigated. \\
+Restarts & SP 800-90B restart test: 1000 power cycles $\times$ 1000
+  bits. \\
+Health tests & cutoffs recomputed from the credited $H$
+  (\texttt{tools/cutoffs.py}); verified in simulation with fault
+  injection; LOW mode shows their behaviour on the real source. \\
+Frequencies & $f_{RO2} = N \cdot R_{RAW}$ from \sig{STROBE}, over
+  temperature and supply. The model needs no absolute $f_{RO1}$: all
+  quantities are in RO1 cycles, and $D$ tracks the RO1/RO2 ratio. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection{What the result rests on}
+The credited $H$ follows from the measurement and three stated assumptions:
+thermal jitter is independent from period to period and Gaussian (the
+physics of thermal noise; the basis of the eRO model and of AIS 31
+evaluations of this class of source); the adversary cannot observe the
+oscillator phase directly (invasive attacks are out of scope); and the
+device operates within the range in which it was assessed. Everything else
+an adversary might know or influence is already assumed known. Because the
+measurement uses only the device's normal interface, every assessment can
+be repeated by anyone on their own device, with a microcontroller and the
+open tools.
+
+\textbf{Status:} the procedure and its tools are complete and verified on
+synthetic data; the device assessment is in progress. Until it is
+published, no entropy is credited and the health-test cutoffs use the
+placeholder $H = 0.5$.
+
+\textbf{First hardware test} (iCE40LP384 on a Machdyne Winzig, gateware
+VERSION 0x06, 50\,MHz system clock, $N = 4096$, room temperature, one
+board, $10^6$ raw bits; record and raw data in \texttt{doc/measurements/}
+of the repository):
 \begin{center}\small
 \begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{52mm} X@{}}
 \toprule
@@ -576,29 +713,9 @@ SP 800-90B non-IID track & minimum 0.819 (compression estimator); others 0.91--0
 \bottomrule
 \end{tabularx}
 \end{center}
-This shows a working noise source whose output resembles a slightly biased
-IID source. It does not establish $H$: statistical estimators give an upper
-bound and cannot separate jitter from complex deterministic behaviour, so the
-cutoffs keep the placeholder $H = 0.5$.
-
-The full assessment, on the FPGA and on silicon, consists of:
-\begin{enumerate}[leftmargin=*]
-  \item measure $f_{RO1}$, $f_{RO2}$ over temperature and supply
-        (on the FPGA, with the characterization build in the repository);
-  \item measure jitter differentially and separate thermal (local) from
-        supply-coupled (global) jitter; fit the eRO model to obtain $H$
-        as a function of $N$;
-  \item run the NIST SP 800-90B IID and non-IID estimators and restart
-        tests on raw data;
-  \item fix $N$, set $H$, recompute the health-test cutoffs and set the
-        frequency bounds; these are fixed in silicon, so they get wide,
-        justified margins;
-  \item coupling tests: sweep host clock and load, inject supply tones;
-        the oscillator ratio and the entropy estimate must not follow them.
-\end{enumerate}
-On silicon, $f_{RO2}$ follows from the \sig{STROBE} rate
-($f_{RO2} = N \cdot R_{RAW}$); $f_{RO1}$ is not observable on the package
-pins.
+These are statistical upper bounds: they show a working source, not how
+much of its output is thermal entropy. The LOW-mode measurement provides
+that.
 
 % =====================================================================
 \section{Standards and compliance goals}
@@ -626,7 +743,7 @@ BSI AIS 20/31, mathematical-technical reference v3.0 (2024), physical
   (frequency monitor, clock loss, RCT); start-up test; raw output for
   host post-processing &
   public self-assessment document following the reference's structure,
-  with model fit to measured jitter \\
+  with the model parameter measured on the device (LOW mode) \\
 NXP UM10204 I\textsuperscript{2}C-bus, standard and fast mode (target) &
   7-bit addressing, register protocol, no clock stretching &
   simulation (including slow SCL edges); logic-analyzer captures.
@@ -793,9 +910,9 @@ logic, pins, timing and register map. FPGA-specific additions:
 \begin{center}\small
 \begin{tabular}{@{}ll@{}}
 \toprule
-Logic cells & 367 / 384 (96\,\%), incl.\ 8 guard cells \\
-Placement robustness & 99 / 100 placer seeds route (\texttt{make seeds}) \\
-Worst $f_{max}$ (100 seeds) & system clock 87.8\,MHz (specified up to 75\,MHz); RO1 domain 164.5\,MHz; RO2 domain 151.7\,MHz \\
+Logic cells & 376 / 384 (98\,\%), incl.\ 8 guard cells \\
+Placement robustness & 97 / 100 placer seeds route (\texttt{make seeds}) \\
+Worst $f_{max}$ (100 seeds) & system clock 86.8\,MHz (specified up to 75\,MHz); RO1 domain 184.2\,MHz; RO2 domain 145.0\,MHz \\
 Ring oscillators & RO1 5 stages, tile X1/Y1; RO2 7 stages, tile X6/Y8 (fixed placement, guard cells) \\
 Measured (one board) & $f_{RO2}$ 70.85\,MHz; 17.3\,kbit/s at $N = 4096$ (Section~\ref{sec:entropy}) \\
 \bottomrule
@@ -872,8 +989,10 @@ before layout.
 \end{tabular}
 \end{center}
 
-Development builds for oscillator and entropy characterization are
-described in the repository's README; they are not part of this product.
+A characterization build (\texttt{make char}) adds RO1/128 and RO2/128 on
+the test points for direct frequency measurements; it is for lab use and not
+part of this product. The entropy assessment uses LOW mode, which every
+build has.
 
 % =====================================================================
 \section*{Revision history}
@@ -883,7 +1002,7 @@ described in the repository's README; they are not part of this product.
 \textbf{Rev.} & \textbf{Date} & \textbf{Changes} \\
 \midrule
 0.5 & December 2026 & First public release. \\
-0.6 & December 2026 & First hardware test results (iCE40LP384); Winzig build on the 8-pin GPIO header. \\
+0.6 & December 2026 & First hardware test results (iCE40LP384); Winzig build on the 8-pin GPIO header; jitter-measurement mode \texttt{LOW} in every device (CONFIG bit 0, register map 7, VERSION 0x07); entropy assessment procedure. \\
 \bottomrule
 \end{tabularx}
 \end{center}

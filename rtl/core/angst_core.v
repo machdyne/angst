@@ -21,7 +21,7 @@
 //
 // Data interface: every released raw bit is placed on OUT; one system clock
 // later STROBE changes state. OUT then holds until the next bit (at least
-// 512 RO2 periods). The host samples OUT on any STROBE edge
+// 64 RO2 periods, in LOW mode). The host samples OUT on any STROBE edge
 // (pin-change interrupt, PIO, polling) together with FAULT.
 //
 // FAULT (push-pull, active high) is low only while bits may be used. The host
@@ -34,7 +34,8 @@
 //
 //   reg  name      access  content
 //   0x0  ID        R       0x41 ('A')
-//   0x1  VERSION   R       {REV, 4'h6}: REV = 0 gateware, 1.. silicon revisions
+//   0x1  VERSION   R       {REV, 4'h7}: REV = 0 gateware, 1.. silicon revisions;
+//                          low nibble = register map 7
 //   0x2  STATUS    R       7 HEALTHY 6 READY 5 ALARM 4 C_FREQ 3 C_APT 2 C_REP
 //                          1 reserved (0) 0 reserved (1); normal operation 0xC1
 //   0x3  COMMAND   W       0x01 = CLEAR (other values ignored); reads 0x00
@@ -45,18 +46,20 @@
 //                                    monitor window (8192 >> 2*FWIN clocks).
 //                          3:2 DIV   N = 4096 << DIV RO2 periods per bit
 //                                    (only every 2^DIV-th sample is used)
-//                          1:0 LOW   characterization build only: sampling
-//                                    every 4096 >> LOW RO2 periods; FAULT is
-//                                    held high while LOW != 0. Reads 0 in
-//                                    production.
-//                          7:6 reserved (0)
+//                          0   LOW   jitter-measurement mode: sample every
+//                                    64 << DIV RO2 periods; FAULT held high,
+//                                    raw samples output even during alarms.
+//                                    Needs f_clk >= 8 MHz (LP384). Takes
+//                                    effect at once; CLEAR after leaving it.
+//                          7:6, 1 reserved (0)
 //
 // Every setting fails safe: a wrong FWIN gives C_FREQ, a larger DIV only
-// lowers the bit rate. N never goes below 4096 in production.
+// lowers the bit rate, LOW holds FAULT high. N never goes below 4096 while
+// FAULT is low.
 //
 // Output policy (fail-safe):
 //   * bits are released only after the startup tests have passed and while
-//     no alarm is latched
+//     no alarm is latched (LOW mode: always, with FAULT held high)
 //   * FAULT is low only in that state; the host side pulls it high
 //   * alarms are sticky until CLEAR, which restarts the startup tests
 //   * CLEAR resets alarms, health tests, frequency monitor and clock-loss
@@ -69,10 +72,12 @@
 
 module angst_core #(
     parameter [6:0] I2C_ADDR = 7'h15,
-    parameter       HAS_LOW  = 0,       // 1: CONFIG.LOW (characterization build)
     parameter [3:0] REV      = 4'h0,    // VERSION[7:4]: 0 gateware, 1.. silicon
+    parameter       I2C_HOLD = 1,       // SDA hold after SCL falls (0: LP384
+                                        // characterization build only, space)
     // eRO
     parameter DIV_BITS   = 12,      // sampling every 2^DIV_BITS RO2 periods
+    parameter LOW_BITS   = 6,       // LOW mode: every 2^LOW_BITS RO2 periods
     parameter TB_BIT     = 9,       // clock-loss timebase f_ro2 / 2^(TB_BIT+1)
     parameter PRESCALE   = 7,       // RO -> freqmon divider 2^PRESCALE
     // health tests (tools/cutoffs.py; defaults H=0.5, alpha=2^-40)
@@ -110,7 +115,7 @@ module angst_core #(
     output wire p2
 );
     localparam [7:0] ID      = 8'h41;
-    localparam [7:0] VERSION = {REV, 4'h6};
+    localparam [7:0] VERSION = {REV, 4'h7};
 
     // ---------------- resets per clock domain ----------------
     wire rst_n, rst1_n, rst2_n;
@@ -125,28 +130,28 @@ module angst_core #(
     reg  [7:0] rdata;
     reg  [1:0] div;
     reg  [1:0] fwin;
-    reg  [1:0] low;
+    reg        low;
     wire       do_clear = wr && waddr == 3'd3 && wdata == 8'h01;
 
     always @(posedge clk or negedge rst_n)
         if (!rst_n) begin
             div   <= 2'd0;
             fwin  <= 2'd0;
-            low   <= 2'd0;
+            low   <= 1'b0;
         end else if (wr && waddr == 3'd4) begin
             fwin  <= wdata[5:4];
             div   <= wdata[3:2];
-            low   <= (HAS_LOW != 0) ? wdata[1:0] : 2'd0;
+            low   <= wdata[0];
         end
 
-    // characterization build: output with N < 4096 is never production grade
-    wire div_off = |low;
+    // LOW (jitter measurement): output is never production grade
+    wire test_mode = low;
 
     // ---------------- oscillator domains ----------------
     wire ero_bit, ero_tgl;
 
     wire tb2;
-    angst_ero #(.DIV_BITS(DIV_BITS), .PRE_BIT(PRESCALE-1), .TB_BIT(TB_BIT)) u_ero (
+    angst_ero #(.DIV_BITS(DIV_BITS), .LOW_BITS(LOW_BITS), .PRE_BIT(PRESCALE-1), .TB_BIT(TB_BIT)) u_ero (
         .ro2(ro2), .rst_n(rst2_n), .ro1(ro1), .low_sel(low),
         .bit_o(ero_bit), .tgl_o(ero_tgl), .pre_o(p2), .tb_o(tb2)
     );
@@ -266,7 +271,7 @@ module angst_core #(
     reg healthy;
     always @(posedge clk or negedge rst_n)
         if (!rst_n) healthy <= 1'b0;
-        else        healthy <= out_en & ~div_off & ~clk_fault;
+        else        healthy <= out_en & ~test_mode & ~clk_fault;
 
     assign fault = ~healthy | clk_lost;
 
@@ -282,7 +287,7 @@ module angst_core #(
             pend    <= 1'b0;
         end else begin
             pend <= 1'b0;
-            if (raw_valid && out_en) begin
+            if (raw_valid && (out_en || test_mode)) begin
                 out_bit <= raw_bit;
                 pend    <= 1'b1;
             end
@@ -290,8 +295,7 @@ module angst_core #(
         end
 
     // ---------------- I2C ----------------
-    // the characterization build omits the I2C SDA hold (space; lab use)
-    angst_i2c #(.ADDR(I2C_ADDR), .AW(3), .HOLD(HAS_LOW == 0)) u_i2c (
+    angst_i2c #(.ADDR(I2C_ADDR), .AW(3), .HOLD(I2C_HOLD)) u_i2c (
         .clk(clk), .rst_n(rst_n), .scl(scl), .sda(sda_i), .sda_oe(sda_oe),
         .wr(wr), .waddr(waddr), .wdata(wdata), .raddr(raddr), .rdata(rdata), .htick(htick)
     );
@@ -303,7 +307,7 @@ module angst_core #(
             3'd0: rdata = ID;
             3'd1: rdata = VERSION;
             3'd2: rdata = status;
-            3'd4: rdata = {2'b00, fwin, div, low};
+            3'd4: rdata = {2'b00, fwin, div, 1'b0, low};
             default: rdata = 8'd0;
         endcase
     end

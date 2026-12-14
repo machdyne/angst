@@ -17,10 +17,12 @@ pins, timing, registers and usage.
 > **First hardware test passed** (Machdyne Winzig, 2026-12-13): RO2 runs at
 > 70.9 MHz, 17.3 kbit/s, and 10^6 raw bits pass the NIST SP 800-90B IID
 > tests with an estimate of 0.94 bit per raw bit (see
-> [First hardware test](#first-hardware-test)). **No entropy claim is made
-> yet:** one board and one capture are not a characterization, and the
-> health-test cutoffs keep a placeholder min-entropy of H = 0.5 bit per raw
-> bit until the noise source has been assessed.
+> [First hardware test](#first-hardware-test)). Statistical tests cannot
+> show how much of that is real entropy; every device therefore has a
+> jitter-measurement mode (CONFIG.LOW) from which the credited entropy is
+> derived, see [Entropy assessment](#entropy-assessment). **No entropy claim
+> is made yet:** until the assessment is published, the health-test cutoffs
+> keep a placeholder min-entropy of H = 0.5 bit per raw bit.
 
 ## Interface
 
@@ -37,7 +39,7 @@ on the LP384), so a pin-change interrupt, a
 PIO state machine or polling all work, on any MCU. A missed edge only drops a
 bit; a bit is never read twice.
 
-Registers: `0x0` ID (0x41), `0x1` VERSION ({revision, register map}: 0x06
+Registers: `0x0` ID (0x41), `0x1` VERSION ({revision, register map}: 0x07
 for the gateware), `0x2` STATUS (normal: 0xC1), `0x3` COMMAND (0x01 = CLEAR,
 a functional reset), `0x4` CONFIG (reset 0x00; write, then CLEAR):
 
@@ -47,10 +49,14 @@ a functional reset), `0x4` CONFIG (reset 0x00; write, then CLEAR):
   clock frequency works, including RC oscillators.
 * bits 3:2 **DIV**, N = 4096 · 2^DIV RO2 periods per bit (only every
   2^DIV-th sample is used).
+* bit 0 **LOW**, jitter-measurement mode: samples every 64 · 2^DIV RO2
+  periods; FAULT is held high and OUT/STROBE carry every raw sample, also
+  during alarms. Never for use. Needs f_clk >= f_RO2/8; CLEAR after leaving
+  it.
 
-Both settings fail safe: a wrong FWIN gives C_FREQ, and DIV only lengthens
-the accumulation. Neither affects I2C, so a wrong value can always be
-corrected.
+All settings fail safe: a wrong FWIN gives C_FREQ, DIV only lengthens the
+accumulation, and LOW holds FAULT high. None affects I2C, so a wrong value
+can always be corrected.
 
 ## Architecture
 
@@ -101,28 +107,25 @@ all selected when the bitstream is built:
   GPIOs: OUT on GPIOA, STROBE on GPIOD, FAULT on GPIOB, CLK_HOST on GPIOC.
   There is no I2C (SCL/SDA sit on unconnected pads with internal pull-ups);
   an alarm is cleared by reconfiguring the FPGA or power cycling.
-* **Characterization build** (`make char`; load into SRAM only, never NVCM),
-  for measuring the oscillators and the entropy against accumulation time:
-  * RO1/128 and RO2/128 on pins 18 and 20 (TP1/TP2 in the datasheet);
-  * CONFIG bits 1:0 `LOW`: sample every 4096 >> LOW RO2 periods (N = 512 at
-    LOW = 3; with DIV, N spans 512 to 32768). FAULT is held high while
-    LOW != 0, but bits keep flowing on OUT/STROBE for capture;
-  * no I2C SDA hold (to fit; for lab use on a short bus);
-  * `angst_core` parameter `HAS_LOW = 1`; LOW reads 0 in every other build.
+* **Characterization build** (`make char`; load into SRAM only, never NVCM):
+  the production build plus RO1/128 and RO2/128 on pins 18 and 20 (TP1/TP2
+  in the datasheet) for direct frequency measurements, without the I2C SDA
+  hold (to fit; lab use on a short bus). The entropy assessment itself does
+  not need it: LOW mode is in every build.
 
 ## Results
 
 | | |
 |---|---|
-| iCE40LP384 production build | **367 / 384 logic cells (96%)**, incl. 8 guard cells |
-| iCE40LP384 characterization build | 377 / 384 (98%) |
-| Placement robustness | 99 / 100 placer seeds route (default: 100/100 for LS20, 96/100 for Winzig) |
-| Worst fmax over 100 seeds | system clock 87.8 MHz (specified up to 75); RO1 domain 164.5 MHz; RO2 domain 151.7 MHz |
+| iCE40LP384 production build | **376 / 384 logic cells (98%)**, incl. 8 guard cells and LOW mode |
+| iCE40LP384 characterization build | 369 / 384 (96%) |
+| Placement robustness | 97 / 100 placer seeds route (default pinout) |
+| Worst fmax over 100 seeds | system clock 86.8 MHz (specified up to 75); RO1 domain 184.2 MHz; RO2 domain 145.0 MHz |
 | Oscillator frequencies (LP384) | RO2 **70.85 MHz measured** (Winzig, room temperature; estimate ~70); RO1 ~100 MHz estimated, not yet measured |
 | Raw bit rate (N = 4096) | **17.3 kbit/s measured** |
 | Core, generic gates | 180 flip-flops + ~1020 simple gates, about 2.1 kGE |
-| GF180MCU macro (`asic/`) | 758 cells, 0.062 mm² (249 × 249 µm); timing, DRC (Magic) and LVS clean |
-| Simulation | all scenarios pass in both builds, incl. FWIN, DIV, clock loss, I2C bus recovery, clock sweep 1–72 MHz; I2C timing test (slow SCL edges, START hold, 1–72 MHz) |
+| GF180MCU macro (`asic/`) | 762 cells, 0.063 mm² (250 × 250 µm); timing and routing clean (DRC and LVS clean on the previous core, re-run pending) |
+| Simulation | all scenarios pass in both builds, incl. FWIN, DIV, LOW (FAULT held high, samples during alarms), clock loss, I2C bus recovery, clock sweep 1–72 MHz; I2C timing test (slow SCL edges, START hold, 1–72 MHz) |
 
 ## First hardware test
 
@@ -144,9 +147,62 @@ tool output: [`doc/measurements/2026-12-13-winzig/`](doc/measurements/2026-12-13
 This shows that the design works on hardware and that one capture looks like
 a slightly biased IID source. It is not an entropy claim: statistical
 estimators give an upper bound and cannot separate jitter from complex
-deterministic behaviour. Next: RO1 frequency, H against N (characterization
-build), the restart test, longer captures, temperature and supply variation,
-more boards, jitter measurement and the eRO model.
+deterministic behaviour. That is what the LOW-mode measurement
+([Entropy assessment](#entropy-assessment)) is for. This test used the
+VERSION 0x06 gateware, before LOW mode was added to every build.
+
+## Entropy assessment
+
+Statistical tests on the output (NIST SP 800-90B, dieharder, ...) only
+bound the entropy from above: oscillator drift, supply ripple or coupling
+can produce bits that pass every test and are still predictable to an
+adversary who knows or drives them. Angst's credited entropy therefore
+comes from the physical model of the source with its one decisive
+parameter measured on the device itself, through its normal pins:
+
+1. **Model.** In an eRO, the entropy of a bit is set by the thermal phase
+   variance Q accumulated between samples (Baudet et al., J. Cryptology
+   24(2), 2011). Thermal noise is the only credited source: independent
+   from period to period and unpredictable to anyone. Flicker noise, drift,
+   supply ripple and coupling are assumed known to the adversary. The
+   credited figure is the average conditional min-entropy for an adversary
+   who knows the exact oscillator phase at the previous sample.
+2. **Measurement (CONFIG.LOW).** Every device can sample 64 RO2 periods
+   apart. The RO1 phase then advances by a nearly fixed step plus a small
+   random one, so successive samples are strongly correlated for any
+   plausible jitter. `tools/jitter_fit.py` reconstructs the RO1 phase from
+   the samples and computes the Hadamard variance of the time error, the
+   standard frequency-stability statistic, in which offset and drift
+   cancel. Its growth with time separates the noise: linear = thermal
+   (credited), quadratic = flicker, constant = resolution and bounded
+   deterministic jitter (neither credited). No test pins, probes or
+   external time reference are needed; RO2 is the reference and the sampling
+   flip-flop is the production one.
+3. **Result.** Q and the credited H per raw bit for every DIV setting.
+   Physics guarantees thermal noise in every transistor, so the result is a
+   positive figure; small jitter means fewer credited bits per raw bit,
+   which the host extractor accounts for, or a larger DIV.
+4. **Checks.** The measurement is repeated on a quiet (battery) and a noisy
+   supply and with injected tones (thermal noise is local and must not
+   change; the lowest value is credited), over temperature and voltage, and
+   compared with SP 800-90B estimates on production bits (which must not
+   fall below the credited H). Restart tests, health-test cutoffs
+   recomputed from the credited H.
+
+The analysis is verified on synthetic sample streams with known thermal,
+flicker, drift and resolver noise (`tools/jitter_fit.py --selftest`): the
+thermal term is recovered within 25 % (on the low, safe side), flicker and
+drift alone are not credited, and the measurable range spans below 1 ps to
+above 200 ps of thermal jitter per RO2 period. With a Werkzeug:
+
+```
+tools/angst_capture.py low 2000000 -o low.bin   # ~2 s, then CONFIG = 0 and CLEAR
+tools/jitter_fit.py low.bin --n 64
+```
+
+The procedure is described in detail in the datasheet (section "Entropy
+assessment and extraction"). The device assessment is in progress; no
+entropy is credited until it is published.
 
 ## iCE40LP384 pinout (QN32)
 
@@ -208,7 +264,7 @@ doc/datasheet/     LaTeX datasheet, logo (TikZ), assets
 doc/measurements/  hardware test records with raw data
 tools/             cutoff calculator, placement generator, seed sweep,
                    pin-table generator for the datasheet, capture host tool,
-                   raw-data statistics
+                   raw-data statistics, jitter measurement (jitter_fit.py)
 tools/werkzeug/    capture firmware for the Machdyne Werkzeug (RP2040)
 asic/              ASIC top level and RTL-to-GDS flow
 pdks/              PDK settings and process-specific ring oscillators

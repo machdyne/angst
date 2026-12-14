@@ -24,6 +24,7 @@ __pycache__/
 *.sim
 *.nodes
 comp.out
+route.guide
 
 # editors and OS
 *~

@@ -37,7 +37,14 @@ Hold BOOT, press RESET, and copy `angst_werkzeug.uf2` to the RPI-RP2 drive.
 tools/angst_capture.py info                         # registers, FAULT, bit rate, f_RO2
 tools/angst_capture.py cap 1000000 -o raw.bin       # 1e6 bits, one bit per byte
 tools/angst_capture.py restart 1000 1000 -o rst.bin # 1000 restarts x 1000 bits
+tools/angst_capture.py low 2000000 -o low.bin       # jitter measurement (LOW mode)
+tools/jitter_fit.py low.bin --n 64                  # thermal jitter, credited entropy
 ```
+
+`low` needs I2C. It sets CONFIG.LOW, captures (about 1.1 Msample/s on the
+LP384, about 2 s), then writes CONFIG = 0 and CLEAR. If the capture reports
+an overflow (USB not keeping up), use `--div 1` (half the rate, samples 128
+RO2 periods apart) and `--n 128` for the analysis.
 
 `raw.bin` and `rst.bin` are in the input format of the NIST SP 800-90B tools
 (`ea_non_iid -v raw.bin 1`, `ea_restart -v rst.bin 1`). `--packed` writes
