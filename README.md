@@ -7,9 +7,9 @@ DFN-8, QFN-12), and the same RTL runs as gateware on the Lattice
 iCE40LP384, for example as a physically independent second entropy source
 next to a microcontroller.
 
-**Datasheet:** [angst-datasheet.pdf](../../releases/latest/download/angst-datasheet.pdf)
-from the latest release. It is the reference for pins, timing, registers and
-usage. `make datasheet` builds it from `doc/datasheet/`
+**Datasheet:** [angst-datasheet.pdf](../../releases/download/datasheet-main/angst-datasheet.pdf),
+built from `main` on every push. It is the reference for pins, timing,
+registers and usage. `make datasheet` builds it from `doc/datasheet/`
 (`build/angst-datasheet.pdf`).
 
 > **Status:** the RTL is complete, lint-clean, simulated with fault
