@@ -15,8 +15,8 @@
 #   * leave UNUSED: pins 26, 27 (next to RO2), pins 12-15 (configuration SPI)
 set_io clk_osc  19   # IOR_35_GBIN3
 set_io clk_host  6   # IOL_4B_GBIN7
-set_io out       1   # IOL_2B
-set_io strobe    2   # IOL_2A
+set_io out       2   # IOL_2A
+set_io strobe    1   # IOL_2B
 set_io fault     7   # IOL_5B
 set_io scl       5   # IOL_4A
 set_io sda       8   # IOL_5A_GBIN6

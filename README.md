@@ -210,8 +210,8 @@ entropy is credited until it is published.
 |---|---|---|
 | 19 | IOR_35_GBIN3 | CLK (dedicated oscillator) |
 | 6 | IOL_4B_GBIN7 | CLK_HOST (optional host clock, `make bit CLKSRC=host`) |
-| 1 | IOL_2B | OUT |
-| 2 | IOL_2A | STROBE |
+| 1 | IOL_2B | STROBE |
+| 2 | IOL_2A | OUT |
 | 7 | IOL_5B | FAULT |
 | 5 | IOL_4A | SCL |
 | 8 | IOL_5A_GBIN6 | SDA |
