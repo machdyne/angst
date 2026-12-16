@@ -310,6 +310,10 @@ specification (standard and fast mode), reproducible gateware, open-source
 hardware. No certification is claimed. See the datasheet, section
 "Standards and compliance goals".
 
+## LLM-generated code
+
+This project makes use of LLMs for code and documentation.
+
 ## License
 
 Copyright (c) 2026 Lone Dynamics Corporation. All rights reserved.
