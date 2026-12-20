@@ -10,7 +10,7 @@ Install: `PREFIX=/opt/pdk sh pdks/gf180mcu/install.sh` (needs Magic >=
 8.3.693), or use a released PDK with `ciel`. Set `PDK_ROOT` if it is not
 `/opt/pdk/share/pdk`.
 
-Ring oscillators (`rtl/angst_ro.v`): one NAND2 and STAGES-1 inverters
+Zufall's ring oscillators (`zufall/rtl/prim/gf180mcu/zufall_ro.v`): one NAND2 and STAGES-1 inverters
 (`inv_1`), plus an output buffer. Post-route STA estimate with 45 / 63
 stages: RO1 ~75 MHz, RO2 ~54 MHz typical (39 / 28 MHz slow, 125 / 90 MHz
 fast). Confirm with SPICE before relying on these numbers.

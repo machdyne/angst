@@ -1,0 +1,24 @@
+# Copyright (c) 2026 Lone Dynamics Corporation. All rights reserved.
+# Angst is released under the LDOL; see LICENSE.md.
+#
+# Zufall on iCE40LP384-SG32 (QN32). This file is authoritative: the datasheet's
+# LP384 pin table and figure are generated from it (tools/pcf2tex.py), so pins
+# can be moved here during board routing.
+#
+# Ring oscillators: logic tiles X1/Y1 (RO1, bottom-left) and X6/Y8 (RO2,
+# top-right). Pin -> tile positions are listed in tools/pcf2tex.py.
+#
+#   * clk_osc on GBIN3 (right side), as far from both oscillators as the GBIN
+#     pins allow; clk_host on GBIN7 (left side) behind a removable 0R resistor
+#   * OUT / STROBE (most active outputs) on the left side, 7 tiles from either
+#     oscillator
+#   * leave UNUSED: pins 26, 27 (next to RO2), pins 12-15 (configuration SPI)
+set_io clk_osc  19   # IOR_35_GBIN3
+set_io clk_host  6   # IOL_4B_GBIN7
+set_io out       2   # IOL_2A
+set_io strobe    1   # IOL_2B
+set_io fault     7   # IOL_5B
+set_io scl       5   # IOL_4A
+set_io sda       8   # IOL_5A_GBIN6
+set_io char_p1  18   # IOR_34        (CHAR build only; low otherwise)
+set_io char_p2  20   # IOR_36_GBIN2  (CHAR build only; low otherwise)
