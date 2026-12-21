@@ -27,6 +27,8 @@
 // can fire on samples taken before the clear.
 //
 // Fail outputs are single-cycle pulses; the core makes them sticky.
+// hit is the same condition one cycle earlier (combinational, on the sample
+// at bit_i), so the core can withhold the failing sample itself.
 
 `timescale 1ns/1ps
 `default_nettype none
@@ -45,7 +47,8 @@ module zufall_health #(
     output reg  fail_rct,       // repetition count failure
     output reg  fail_per,       // periodicity failure
     output reg  fail_apt,       // adaptive proportion failure
-    output reg  window_done     // an APT window completed (startup tracking)
+    output reg  window_done,    // an APT window completed (startup tracking)
+    output wire hit             // a test fails on the current sample
 );
     localparam RW = $clog2(RCT_CUTOFF);        // run counter width
     localparam AW = APT_LOG2W;
@@ -110,6 +113,9 @@ module zufall_health #(
         end
 
     // ---------------- adaptive proportion ----------------
+    wire apt_hit = valid_i && (apt_idx != {AW{1'b0}}) && (bit_i == apt_ref) &&
+                   !apt_failed && (apt_cnt == APT_CUTOFF - 1);
+
     always @(posedge clk or negedge rst_n)
         if (!rst_n) begin
             apt_idx     <= {AW{1'b0}};
@@ -138,6 +144,8 @@ module zufall_health #(
                 window_done <= &apt_idx;
             end
         end
+
+    assign hit = rct_hit | per_hit | apt_hit;
 endmodule
 
 `default_nettype wire
