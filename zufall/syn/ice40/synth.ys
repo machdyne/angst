@@ -2,7 +2,7 @@
 # Angst is released under the LDOL; see LICENSE.md.
 # Zufall iCE40 synthesis. Run from zufall/:
 #   yosys -s syn/ice40/synth.ys        (writes build/zufall.json)
-read_verilog -defer -noautowire rtl/prim/generic/zufall_sync.v rtl/prim/generic/zufall_rst_sync.v rtl/prim/ice40/zufall_ro.v rtl/prim/ice40/zufall_guard.v rtl/core/zufall_prescale.v rtl/core/zufall_ero.v rtl/core/zufall_health.v rtl/core/zufall_freqmon.v rtl/core/zufall_i2c.v rtl/core/zufall_clkmon.v rtl/core/zufall_core.v rtl/top/zufall_ice40_top.v
+read_verilog -defer -noautowire rtl/prim/generic/zufall_sync.v rtl/prim/generic/zufall_rst_sync.v rtl/prim/ice40/zufall_ro.v rtl/prim/ice40/zufall_guard.v rtl/core/zufall_prescale.v rtl/core/zufall_ero.v rtl/core/zufall_health.v rtl/core/zufall_freqmon.v rtl/core/zufall_i2c.v rtl/core/zufall_clkmon.v rtl/core/zufall_engine.v rtl/core/zufall_core.v rtl/top/zufall_ice40_top.v
 # -dffe_min_ce_use: fold clock enables used by < 8 flops into LUT logic.
 # Fewer distinct control sets per tile makes placement reliable on the LP384
 # (without it ~25% of placer seeds fail) and saves cells.

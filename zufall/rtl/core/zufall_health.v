@@ -134,7 +134,7 @@ module zufall_health #(
                     apt_cnt    <= {{(CW-1){1'b0}}, 1'b1};
                     apt_failed <= 1'b0;
                 end else if (bit_i == apt_ref && !apt_failed) begin
-                    if (apt_cnt == APT_CUTOFF - 1) begin
+                    if (apt_hit) begin
                         fail_apt   <= 1'b1;
                         apt_failed <= 1'b1;
                     end else begin

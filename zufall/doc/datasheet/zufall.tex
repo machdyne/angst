@@ -38,7 +38,7 @@
 \input{pinouts}
 \input{lp384_pins}   % generated from the .pcf by tools/pcf2tex.py
 
-\newcommand{\docrev}{0.7}
+\newcommand{\docrev}{0.8}
 \newcommand{\docdate}{December 2026}
 \newcommand{\TBD}{\textcolor{lsgrey}{TBD}}
 \newcommand{\sig}[1]{\textsf{\textbf{#1}}}
@@ -86,7 +86,7 @@
   \item Startup tests over 1024 fresh samples
   \item Fail-safe \sig{FAULT} output; sticky alarms
   \item Bit output on \sig{OUT} + \sig{STROBE}; no buffer
-  \item I\textsuperscript{2}C target: status, CLEAR, configuration
+  \item I\textsuperscript{2}C slave: status, CLEAR, configuration
   \item Any system clock from 0.65 to 75\,MHz, incl.\ RC
   \item Settings for the silicon; all fail safe
   \item \textbf{Silicon = gateware:} identical, tested logic
@@ -141,7 +141,7 @@ datasheet and as IP that can be integrated into a larger chip
   \draw[->] ($(hlt.east)+(0,0.2)$) -- ($(ctl.west)+(0,0.2)$);
   \node[blk, minimum width=24mm] (fm)  at (3.0,-1.9) {frequency monitor};
   \node[blk, minimum width=27mm] (cm)  at (6.6,-1.9) {clock-loss detector\\(clocked by RO2)};
-  \node[blk, minimum width=25mm] (i2c) at (10.2,-1.9) {I\textsuperscript{2}C target,\\registers};
+  \node[blk, minimum width=25mm] (i2c) at (10.2,-1.9) {I\textsuperscript{2}C slave,\\registers};
   \draw[->] (-1.0,1.2) |- ($(fm.west)+(0,0.15)$);
   \draw (ro1.west) -- (-1.0,1.2);
   \draw[->] (-0.7,0) |- ($(fm.west)+(0,-0.15)$);
@@ -460,14 +460,15 @@ same port read as \sig{FAULT}:
         frequency bound enforced by the frequency monitor. Faster sampling
         reads bits more than once and overstates the entropy.
 \end{itemize}
-Bits released shortly before an alarm may belong to the failing sequence
-(continuous tests fire after the fact). On \emph{any} \sig{FAULT} high,
+The bit on which a health test fails is never released: \sig{FAULT} rises
+instead. Bits released shortly before an alarm may still belong to the
+failing sequence (a continuous test fires on the last bit of a run). On \emph{any} \sig{FAULT} high,
 discard the extraction block in progress.
 
 % =====================================================================
 \section{I\textsuperscript{2}C interface}
 \label{sec:i2c}
-7-bit target address \textbf{0x15} (provisional). Standard and fast mode;
+7-bit slave address \textbf{0x15} (provisional). Standard and fast mode;
 no clock stretching; no general call. The interface is sampled by the system
 clock, which sets its timing limits:
 
@@ -506,6 +507,7 @@ low. The host clocks SCL until SDA is high (at most 9 clocks), then sends
 STOP; Zufall is then ready for the next transfer.
 
 \subsection{Register map}
+\label{sec:regs}
 \begin{center}\small
 \begin{tabularx}{\linewidth}{@{}c l c X c@{}}
 \toprule
@@ -867,8 +869,24 @@ internally:
 \midrule
 \texttt{clk}, \texttt{arst\_n} & system clock (range per \texttt{FWIN}) and asynchronous reset \\
 \texttt{ro1}, \texttt{ro2} & the two ring oscillators (technology-specific cells; iCE40 and GF180MCU versions in the repository) \\
-\texttt{scl}, \texttt{sda\_i}, \texttt{sda\_oe} & I\textsuperscript{2}C target, pad side: SDA is driven low while \texttt{sda\_oe} is 1 \\
+\texttt{scl}, \texttt{sda\_i}, \texttt{sda\_oe} & I\textsuperscript{2}C slave, pad side: SDA is driven low while \texttt{sda\_oe} is 1 \\
 \texttt{out\_bit}, \texttt{out\_tgl}, \texttt{fault} & \sig{OUT}, \sig{STROBE} and \sig{FAULT} \\
+\bottomrule
+\end{tabularx}
+\end{center}
+A chip with an internal bus can instead use \texttt{zufall\_engine}, which
+is \texttt{zufall\_core} without the I\textsuperscript{2}C slave
+(\texttt{zufall\_core} is \texttt{zufall\_engine} plus
+\texttt{zufall\_i2c}). The registers of Section~\ref{sec:regs} then appear
+on a parallel register port in the system clock domain:
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{40mm} X@{}}
+\toprule
+\textbf{Engine port} & \textbf{Function} \\
+\midrule
+\texttt{reg\_wr}, \texttt{reg\_waddr}, \texttt{reg\_wdata} & register write, taking effect on the clock edge where \texttt{reg\_wr} is 1 \\
+\texttt{reg\_raddr}, \texttt{reg\_rdata} & register read, combinational; reading has no side effects \\
+\texttt{srst\_n} & the engine's synchronized reset, for logic attached to the port \\
 \bottomrule
 \end{tabularx}
 \end{center}
@@ -1044,6 +1062,7 @@ build has.
 0.5 & December 2026 & First public release. \\
 0.6 & December 2026 & First hardware test results (iCE40LP384); Winzig build on the 8-pin GPIO header; jitter-measurement mode \texttt{LOW} in every device (CONFIG bit 0, register map 7, VERSION 0x07); entropy assessment procedure; LP384 pinout: OUT on pin 2, STROBE on pin 1. \\
 0.7 & December 2026 & Angst is now the product family; this device is Angst Zufall (formerly Angst). Preliminary part numbers LS-AZ10Ax. Integration as IP described. No functional change. \\
+0.8 & December 2026 & Terminology: I\textsuperscript{2}C master and slave. The bit on which a health test fails is withheld; \sig{FAULT} rises in the next clock. \\
 \bottomrule
 \end{tabularx}
 \end{center}

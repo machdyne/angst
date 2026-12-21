@@ -6,6 +6,7 @@
 // One configuration for the ASIC and the iCE40 gateware: the ASIC contains
 // exactly what has been tested in the FPGA.
 //
+// zufall_engine (everything except the I2C slave) plus zufall_i2c.
 // Contains everything except the ring oscillators themselves, the power-on
 // reset and the pads. The two oscillators are passed in as clocks/signals,
 // together with an asynchronous reset and the system clock.
@@ -29,7 +30,7 @@
 // unpowered or unconfigured device reads as FAULT. A clock-loss detector in
 // the RO2 domain forces FAULT high if the system clock stops.
 //
-// Control interface: I2C target at I2C_ADDR. I2C is only needed for
+// Control interface: I2C slave at I2C_ADDR. I2C is only needed for
 // diagnostics, CLEAR and configuration; the data path works without it.
 //
 //   reg  name      access  content
@@ -107,214 +108,36 @@ module zufall_core #(
     input  wire sda_i,
     output wire sda_oe,       // 1 = drive SDA low
     // data interface
-    output reg  out_bit,      // OUT
-    output reg  out_tgl,      // STROBE
+    output wire out_bit,      // OUT
+    output wire out_tgl,      // STROBE
     output wire fault,        // FAULT (active high)
     // characterization only (prescaled oscillators); leave open in production
     output wire p1,
     output wire p2
 );
-    localparam [7:0] ID      = 8'h41;
-    localparam [7:0] VERSION = {REV, 4'h7};
-
-    // ---------------- resets per clock domain ----------------
-    wire rst_n, rst1_n, rst2_n;
-    zufall_rst_sync u_rs  (.clk(clk), .arst_n(arst_n), .rst_n(rst_n));
-    zufall_rst_sync u_rs1 (.clk(ro1), .arst_n(arst_n), .rst_n(rst1_n));
-    zufall_rst_sync u_rs2 (.clk(ro2), .arst_n(arst_n), .rst_n(rst2_n));
-
-    // ---------------- registers written over I2C ----------------
     wire       wr;
     wire [2:0] waddr, raddr;
-    wire [7:0] wdata;
-    reg  [7:0] rdata;
-    reg  [1:0] div;
-    reg  [1:0] fwin;
-    reg        low;
-    wire       do_clear = wr && waddr == 3'd3 && wdata == 8'h01;
+    wire [7:0] wdata, rdata;
+    wire       htick, rst_n;
 
-    always @(posedge clk or negedge rst_n)
-        if (!rst_n) begin
-            div   <= 2'd0;
-            fwin  <= 2'd0;
-            low   <= 1'b0;
-        end else if (wr && waddr == 3'd4) begin
-            fwin  <= wdata[5:4];
-            div   <= wdata[3:2];
-            low   <= wdata[0];
-        end
-
-    // LOW (jitter measurement): output is never production grade
-    wire test_mode = low;
-
-    // ---------------- oscillator domains ----------------
-    wire ero_bit, ero_tgl;
-
-    wire tb2;
-    zufall_ero #(.DIV_BITS(DIV_BITS), .LOW_BITS(LOW_BITS), .PRE_BIT(PRESCALE-1), .TB_BIT(TB_BIT)) u_ero (
-        .ro2(ro2), .rst_n(rst2_n), .ro1(ro1), .low_sel(low),
-        .bit_o(ero_bit), .tgl_o(ero_tgl), .pre_o(p2), .tb_o(tb2)
-    );
-    zufall_prescale #(.BITS(PRESCALE)) u_pre1 (.clk(ro1), .rst_n(rst1_n), .q(p1));
-
-    // ---------------- eRO bits into the system clock domain ----------------
-    wire tgl_s;
-    reg  tgl_d;
-    zufall_sync u_sync (.clk(clk), .rst_n(rst_n), .d(ero_tgl), .q(tgl_s));
-    // ero_bit is held for >= 2^(DIV_BITS-3) RO2 periods after its toggle, so it
-    // is stable whenever the toggle is seen here (no synchronizer needed)
-    wire ero_valid = tgl_s ^ tgl_d;
-    wire raw_bit   = ero_bit;
-
-    // CONFIG.DIV: use only every 2^DIV-th sample (longer accumulation)
-    // (registered: raw_valid is a single flop output, one cycle after the
-    // toggle; ero_bit is still held)
-    reg [2:0] dcnt;
-    reg       raw_valid;
-    wire      take = (div == 2'd0) | (div == 2'd1 & dcnt[0]) |
-                     (div == 2'd2 & &dcnt[1:0]) | (div == 2'd3 & &dcnt);
-
-    always @(posedge clk or negedge rst_n)
-        if (!rst_n) begin
-            tgl_d     <= 1'b0;
-            dcnt      <= 3'd0;
-            raw_valid <= 1'b0;
-        end else begin
-            tgl_d     <= tgl_s;
-            raw_valid <= ero_valid & take;
-            if (ero_valid) dcnt <= dcnt + 1'b1;
-        end
-
-    // ---------------- monitor reset ----------------
-    // CLEAR resets the health tests and the frequency monitor for one cycle,
-    // discarding every window and run that may contain earlier samples.
-    // mon_rst_n comes from a flop.
-    reg mon_rst_n;
-    always @(posedge clk or negedge rst_n)
-        if (!rst_n) mon_rst_n <= 1'b0;
-        else        mon_rst_n <= ~do_clear;
-
-    // ---------------- health tests ----------------
-    wire fail_rct, fail_per, fail_apt, apt_window, hit_now;
-    zufall_health #(
-        .RCT_CUTOFF(RCT_CUTOFF), .LAG_MAX(LAG_MAX), .ROT_LOG2(ROT_LOG2),
-        .APT_LOG2W(APT_LOG2W), .APT_CUTOFF(APT_CUTOFF)
-    ) u_health (
-        .clk(clk), .rst_n(mon_rst_n), .bit_i(raw_bit), .valid_i(raw_valid),
-        .fail_rct(fail_rct), .fail_per(fail_per), .fail_apt(fail_apt),
-        .window_done(apt_window), .hit(hit_now)
+    zufall_engine #(
+        .REV(REV), .DIV_BITS(DIV_BITS), .LOW_BITS(LOW_BITS), .TB_BIT(TB_BIT),
+        .PRESCALE(PRESCALE), .RCT_CUTOFF(RCT_CUTOFF), .LAG_MAX(LAG_MAX),
+        .ROT_LOG2(ROT_LOG2), .APT_LOG2W(APT_LOG2W), .APT_CUTOFF(APT_CUTOFF),
+        .WIN_BITS(WIN_BITS), .FCW(FCW), .FMIN1(FMIN1), .FMAX1(FMAX1),
+        .FMIN2(FMIN2), .FMAX2(FMAX2)
+    ) u_engine (
+        .clk(clk), .arst_n(arst_n), .ro1(ro1), .ro2(ro2),
+        .reg_wr(wr), .reg_waddr(waddr), .reg_wdata(wdata),
+        .reg_raddr(raddr), .reg_rdata(rdata), .htick(htick), .srst_n(rst_n),
+        .out_bit(out_bit), .out_tgl(out_tgl), .fault(fault), .p1(p1), .p2(p2)
     );
 
-    wire fbad, fdone1, fdone2, htick;
-    zufall_freqmon #(
-        .WIN_BITS(WIN_BITS), .CW(FCW),
-        .FMIN1(FMIN1), .FMAX1(FMAX1), .FMIN2(FMIN2), .FMAX2(FMAX2)
-    ) u_freq (
-        .clk(clk), .rst_n(mon_rst_n), .p1(p1), .p2(p2), .fwin(fwin),
-        .bad(fbad), .done1(fdone1), .done2(fdone2), .htick(htick)
-    );
-
-    // ---------------- system clock loss ----------------
-    reg  alive, clr_tgl;
-    wire clk_lost;                       // RO2 domain, sticky until CLEAR
-    always @(posedge clk or negedge rst_n)
-        if (!rst_n) begin
-            alive   <= 1'b0;
-            clr_tgl <= 1'b0;
-        end else begin
-            alive <= ~alive;
-            if (do_clear) clr_tgl <= ~clr_tgl;
-        end
-
-    zufall_clkmon u_clkmon (
-        .ro2(ro2), .rst_n(rst2_n), .tb(tb2), .alive(alive), .clr(clr_tgl), .lost(clk_lost)
-    );
-
-    // seen in the system clock domain once the clock runs again
-    wire lost_s;
-    reg  lost_d;
-    zufall_sync u_sync_lost (.clk(clk), .rst_n(rst_n), .d(clk_lost), .q(lost_s));
-    always @(posedge clk or negedge rst_n)
-        if (!rst_n) lost_d <= 1'b0;
-        else        lost_d <= lost_s;
-    wire clk_fault = lost_s & ~lost_d;
-
-    // ---------------- startup, sticky alarm ----------------
-    // A clear restarts the health tests and the frequency monitor, so every
-    // window counted here lies entirely after reset / clear (SP 800-90B
-    // startup testing over >= 1024 fresh samples).
-    reg c_rep, c_apt, c_freq;
-    reg ready, seen_apt, seen_f1, seen_f2;
-    wire alarm = c_rep | c_apt | c_freq;
-
-    always @(posedge clk or negedge rst_n)
-        if (!rst_n) begin
-            c_rep <= 1'b0; c_apt <= 1'b0; c_freq <= 1'b0;
-            ready <= 1'b0; seen_apt <= 1'b0; seen_f1 <= 1'b0; seen_f2 <= 1'b0;
-        end else if (do_clear) begin
-            c_rep <= 1'b0; c_apt <= 1'b0; c_freq <= 1'b0;
-            ready <= 1'b0; seen_apt <= 1'b0; seen_f1 <= 1'b0; seen_f2 <= 1'b0;
-        end else begin
-            if (fail_rct || fail_per) c_rep  <= 1'b1;
-            if (fail_apt)             c_apt  <= 1'b1;
-            if (fbad || clk_fault)    c_freq <= 1'b1;
-            if (apt_window) seen_apt <= 1'b1;
-            if (fdone1)     seen_f1  <= 1'b1;
-            if (fdone2)     seen_f2  <= 1'b1;
-            if (seen_apt && seen_f1 && seen_f2 && !alarm) ready <= 1'b1;
-        end
-
-    wire out_en = ready & ~alarm;
-
-    // The alarm latches two cycles after the failing sample. Withhold that
-    // sample, and drop HEALTHY, from the cycle in which it is tested.
-    wire out_ok = out_en & ~hit_now & ~(fail_rct | fail_per | fail_apt);
-
-    // registered, so the pin never glitches; the clock-loss detector acts on
-    // the pin directly because it must work while this flop is frozen
-    reg healthy;
-    always @(posedge clk or negedge rst_n)
-        if (!rst_n) healthy <= 1'b0;
-        else        healthy <= out_ok & ~test_mode & ~clk_fault;
-
-    assign fault = ~healthy | clk_lost;
-
-    // ---------------- output stream ----------------
-    // OUT is presented one cycle before STROBE changes, so a host sampling on
-    // the STROBE edge never sees the previous bit.
-    reg pend;
-
-    always @(posedge clk or negedge rst_n)
-        if (!rst_n) begin
-            out_bit <= 1'b0;
-            out_tgl <= 1'b0;
-            pend    <= 1'b0;
-        end else begin
-            pend <= 1'b0;
-            if (raw_valid && (out_ok || test_mode)) begin
-                out_bit <= raw_bit;
-                pend    <= 1'b1;
-            end
-            if (pend) out_tgl <= ~out_tgl;
-        end
-
-    // ---------------- I2C ----------------
+    // I2C slave, on the engine's system clock domain reset
     zufall_i2c #(.ADDR(I2C_ADDR), .AW(3), .HOLD(I2C_HOLD)) u_i2c (
         .clk(clk), .rst_n(rst_n), .scl(scl), .sda(sda_i), .sda_oe(sda_oe),
         .wr(wr), .waddr(waddr), .wdata(wdata), .raddr(raddr), .rdata(rdata), .htick(htick)
     );
-
-    wire [7:0] status = {~fault, ready, alarm, c_freq, c_apt, c_rep, 1'b0, 1'b1};
-
-    always @(*) begin
-        case (raddr)
-            3'd0: rdata = ID;
-            3'd1: rdata = VERSION;
-            3'd2: rdata = status;
-            3'd4: rdata = {2'b00, fwin, div, 1'b0, low};
-            default: rdata = 8'd0;
-        endcase
-    end
 endmodule
 
 `default_nettype wire

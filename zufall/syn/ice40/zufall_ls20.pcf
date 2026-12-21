@@ -7,7 +7,7 @@
 #
 # The LS20 has four GPIOs, so I2C is not available: SCL/SDA are placed on
 # unconnected pads with the FPGA's internal pull-ups (I2C_PULLUP = 1), so
-# the I2C target stays idle. Without I2C there is no CLEAR: an alarm is
+# the I2C slave stays idle. Without I2C there is no CLEAR: an alarm is
 # cleared by reconfiguring the FPGA (module RESETN) or a power cycle.
 # FAULT needs a host-side pull-up.
 set_io clk_osc  30   # IOT_50_GBIN1  (CLK_48)

@@ -38,7 +38,7 @@ All commands below run in this directory (`zufall/`).
 | OUT | raw random bit |
 | STROBE | toggles once per released bit; sample OUT on any edge |
 | FAULT | push-pull, active high; low only while bits may be used; **pull up on the host side** (an MCU's internal pull-up is fine) |
-| SCL, SDA | I2C target at 0x15 (provisional): status, CLEAR, configuration. f_SCL <= f_clk/16; START/STOP setup and hold >= 12 clocks (400 kHz needs f_clk >= 20 MHz) |
+| SCL, SDA | I2C slave at 0x15 (provisional): status, CLEAR, configuration. f_SCL <= f_clk/16; START/STOP setup and hold >= 12 clocks (400 kHz needs f_clk >= 20 MHz) |
 
 There is no buffer: OUT holds each bit until the next one (58 µs measured
 on the LP384), so a pin-change interrupt, a
@@ -90,7 +90,7 @@ can always be corrected.
 * **Clock-loss detector**, clocked by RO2: forces FAULT high if CLK stops.
 * **I2C SDA hold:** an SDA change within 4 clocks after SCL falls is not
   taken as START or STOP, so slow SCL falling edges (up to 80 ns at 50 MHz)
-  and controllers with zero data hold time work (`sim/tb_i2c.v`).
+  and masters with zero data hold time work (`sim/tb_i2c.v`).
 * **Raw output:** no conditioning; the host extracts according to the
   assessed min-entropy (e.g. with a universal hash).
 
@@ -260,14 +260,14 @@ Design rules that keep the core portable:
 ## Repository layout
 
 ```
-rtl/core/          technology-independent core, I2C target, clock-loss detector
+rtl/core/          technology-independent core (engine + I2C slave), clock-loss detector
 rtl/prim/generic/  synchronizers, reset bridge
 rtl/prim/ice40/    ring oscillator, guard cells (iCE40 primitives)
 rtl/prim/gf180mcu/ ring oscillator from GF180MCU standard cells (ASIC)
 rtl/prim/sim/      behavioural ring oscillator with jitter and fault injection
 rtl/top/           iCE40 top level
 syn/ice40/         synthesis script, fixed placement, pin files
-sim/               self-checking testbenches (core with I2C controller, I2C timing)
+sim/               self-checking testbenches (core with I2C master, I2C timing)
 doc/datasheet/     LaTeX datasheet (logo and assets: ../doc/latex/)
 doc/measurements/  hardware test records with raw data
 tools/             cutoff calculator, placement generator, seed sweep,
@@ -275,7 +275,13 @@ tools/             cutoff calculator, placement generator, seed sweep,
                    raw-data statistics, jitter measurement (jitter_fit.py)
 tools/werkzeug/    capture firmware for the Machdyne Werkzeug (RP2040)
 asic/              ASIC top level and RTL-to-GDS flow (PDK settings: ../pdks/)
+kicad/             KiCad symbols (SOP-8, DFN-8, QFN-12; provisional pinouts)
 ```
+
+The KiCad symbol library `kicad/angst_zufall.kicad_sym` (KiCad 9) has one
+symbol per package: LS-AZ10AS (SOP-8), LS-AZ10AD (DFN-8, exposed pad as
+pin 9) and LS-AZ10AQ (QFN-12, exposed pad as pin 13). Pinouts and
+footprints are provisional, as in the datasheet.
 
 ## Building
 
@@ -318,9 +324,12 @@ hardware. No certification is claimed. See the datasheet, section
 ## Integration as IP
 
 `rtl/core/zufall_core.v` is technology independent; a stand-alone device
-adds two ring oscillators and the pads. A larger chip can instantiate the
-core and oscillators and connect OUT, STROBE, FAULT and the I2C target
-internally, with the register map, health tests and LOW mode unchanged.
+adds two ring oscillators and the pads. The core is `zufall_engine.v`
+(everything except the I2C slave, with a parallel register port) plus
+`zufall_i2c.v`. A larger chip can instantiate either: `zufall_core` with
+OUT, STROBE, FAULT and the I2C slave connected internally, or
+`zufall_engine` with the registers on its own bus. Register map, health
+tests and LOW mode are unchanged in both.
 Requirements (fixed oscillator placement, own reset, FAULT honoured,
 entropy assessment repeated on the new silicon) are in the datasheet,
 section "Integration as IP".

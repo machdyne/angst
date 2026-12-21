@@ -1,14 +1,14 @@
 // Copyright (c) 2026 Lone Dynamics Corporation. All rights reserved.
 // Angst is released under the LDOL; see LICENSE.md.
 //
-// tb_i2c: I2C target timing test (zufall_i2c with the frequency monitor's
+// tb_i2c: I2C slave timing test (zufall_i2c with the frequency monitor's
 // START/STOP timebase). Each case runs write/read transfers with:
 //   TSYS  system clock period
 //   TQ    SCL quarter period (symmetric SCL)
 //   TSTA  START hold (SDA fall to SCL fall) and STOP setup
-//   H     controller SDA change after its own SCL fall (UM10204 allows 0)
+//   H     master SDA change after its own SCL fall (UM10204 allows 0)
 //   L     extra delay of SCL as seen by Zufall (slow falling edge: the
-//         controller's SCL is already low while Zufall still sees it high)
+//         master's SCL is already low while Zufall still sees it high)
 // Cases that the datasheet rules allow must pass. One case outside the rules
 // (H = 0 with L longer than the hold) must fail, to show that the test
 // detects the problem.

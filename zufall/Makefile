@@ -34,7 +34,7 @@ PNR_FLAGS = --lp384 --package qn32 --pcf $(PCF) --ignore-loops --freq $(FREQ)
 
 CORE_SRC = rtl/prim/generic/zufall_sync.v rtl/prim/generic/zufall_rst_sync.v \
            rtl/core/zufall_prescale.v rtl/core/zufall_ero.v rtl/core/zufall_health.v \
-           rtl/core/zufall_freqmon.v rtl/core/zufall_i2c.v rtl/core/zufall_clkmon.v rtl/core/zufall_core.v
+           rtl/core/zufall_freqmon.v rtl/core/zufall_i2c.v rtl/core/zufall_clkmon.v rtl/core/zufall_engine.v rtl/core/zufall_core.v
 ICE40_SRC = rtl/prim/ice40/zufall_ro.v rtl/prim/ice40/zufall_guard.v rtl/top/zufall_ice40_top.v
 
 .PHONY: all lint sim bit char seeds asic-estimate datasheet clean

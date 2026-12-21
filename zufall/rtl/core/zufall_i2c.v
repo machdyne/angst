@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Lone Dynamics Corporation. All rights reserved.
 // Angst is released under the LDOL; see LICENSE.md.
 //
-// zufall_i2c: compact I2C target (slave), 7-bit address, register access.
+// zufall_i2c: compact I2C slave, 7-bit address, register access.
 //
 // Oversampled in the system clock domain (no logic is clocked by SCL).
 // Standard (100 kHz) and fast mode (400 kHz) with f_sys >= 20 MHz.
@@ -52,14 +52,14 @@ module zufall_i2c #(
     wire scl_rise = scl_s & ~scl_d;
     wire scl_fall = ~scl_s & scl_d;
     // START/STOP detection with an SDA hold time (UM10204 requires a device
-    // to bridge the undefined region of a slow SCL fall: a controller may
+    // to bridge the undefined region of a slow SCL fall: a master may
     // change SDA right after SCL falls, before this device's SCL input has
     // crossed its threshold). SDA and SCL are sampled on 'htick' (every 4
     // system clocks); an SDA change is a START or STOP only if SCL was high
     // on the ticks before and after it and is still high when it is
     // evaluated, 4..8 clocks after the change. A data change within 4 clocks
     // after SCL falls is therefore ignored, as is one made while SCL was low.
-    // Requirement on the controller: START/STOP setup and hold >= 12 clocks.
+    // Requirement on the master: START/STOP setup and hold >= 12 clocks.
     // HOLD = 0 (characterization build only, for space): plain detection.
     reg  sda_t1, sda_t2, scl_t1, scl_t2;
     wire tk      = (HOLD != 0) ? htick : 1'b1;
@@ -89,7 +89,7 @@ module zufall_i2c #(
     reg           rd;                   // read transfer
     reg  [7:0]    sr;                   // receive shift register
     reg  [AW-1:0] ptr;
-    reg           mack;                 // controller acknowledged last read byte
+    reg           mack;                 // master acknowledged last read byte
 
     assign raddr = ptr;
     assign waddr = ptr;
@@ -159,7 +159,7 @@ module zufall_i2c #(
                                 phase  <= 2'd2;
                                 sda_oe <= ~rdata[7];
                             end else begin
-                                active <= 1'b0;    // controller NACK: done
+                                active <= 1'b0;    // master NACK: done
                             end
                         end else if (phase == 2'd2) begin
                             ptr <= ptr + 1'b1;     // byte written

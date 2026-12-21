@@ -26,7 +26,7 @@ B = build/asic
 CORE_SRC = rtl/prim/generic/zufall_sync.v rtl/prim/generic/zufall_rst_sync.v \
            rtl/core/zufall_prescale.v rtl/core/zufall_ero.v rtl/core/zufall_health.v \
            rtl/core/zufall_freqmon.v rtl/core/zufall_i2c.v rtl/core/zufall_clkmon.v \
-           rtl/core/zufall_core.v
+           rtl/core/zufall_engine.v rtl/core/zufall_core.v
 ASIC_SRC = rtl/prim/$(PDK_NAME)/zufall_ro.v asic/rtl/zufall_asic.v
 DONTUSE  = $(foreach c,$(shell cat $(PDKS)/$(PDK_NAME)/synth_exclude.cells 2>/dev/null),-dont_use $(c))
 

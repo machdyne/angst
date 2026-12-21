@@ -4,7 +4,7 @@
 // tb_zufall_core: self-checking testbench for zufall_core.
 //
 // Uses the behavioural ring-oscillator model (rtl/prim/sim/zufall_ro.v) and a
-// bit-banged I2C controller (400 kHz). Run twice by sim/run.sh:
+// bit-banged I2C master (400 kHz). Run twice by sim/run.sh:
 //   CHAR = 0  production configuration (ASIC and LP384 gateware)
 //   CHAR = 1  LP384 characterization build (no I2C SDA hold)
 //
@@ -67,7 +67,7 @@ module tb_zufall_core;
     endtask
 
     // ------------------------------------------------------------------
-    // I2C controller
+    // I2C master
     // ------------------------------------------------------------------
     task i2c_start;      // also repeated start
         begin
@@ -143,8 +143,8 @@ module tb_zufall_core;
     integer n_out = 0, n_ones = 0;
 
     always @(posedge clk)
-        if (dut.raw_valid && (dut.out_ok || dut.test_mode)) begin
-            ref_q[ref_wr[15:0]] <= dut.raw_bit;
+        if (dut.u_engine.raw_valid && (dut.u_engine.out_ok || dut.u_engine.test_mode)) begin
+            ref_q[ref_wr[15:0]] <= dut.u_engine.raw_bit;
             ref_wr <= ref_wr + 1;
         end
 
@@ -168,10 +168,26 @@ module tb_zufall_core;
 
     // FAULT must be high whenever bits must not be used (FAULT is registered:
     // it follows the condition one system clock later)
+    // Host's view, independent of the RTL's release logic: on each STROBE
+    // edge take OUT if FAULT is low. No accepted run of equal bits may reach
+    // the repetition cutoff, i.e. the bit that fails the test never gets out.
+    reg strobe_q = 1'b0, acc_last = 1'b0;
+    integer acc_run = 0;
+    always @(posedge clk) begin
+        strobe_q <= dut.out_tgl;
+        if (dut.out_tgl != strobe_q) begin
+            if (!fault) begin
+                acc_run = (dut.out_bit == acc_last) ? acc_run + 1 : 1;
+                acc_last = dut.out_bit;
+                if (acc_run >= dut.RCT_CUTOFF) fail("host accepted the bit that failed the RCT");
+            end else acc_run = 0;
+        end else if (fault) acc_run = 0;
+    end
+
     reg bad_d = 1'b1;
     always @(posedge clk) begin
         if (!fault && bad_d) fail("FAULT low while alarmed / not ready / LOW mode");
-        bad_d <= !dut.out_ok || dut.test_mode || dut.clk_fault;
+        bad_d <= !dut.u_engine.out_ok || dut.u_engine.test_mode || dut.u_engine.clk_fault;
     end
 
     // ------------------------------------------------------------------
@@ -181,7 +197,7 @@ module tb_zufall_core;
     integer force_mode = 0;
     integer fpos = 0;
     reg     fbit = 1'b0;
-    always @(dut.ero_tgl) begin
+    always @(dut.u_engine.ero_tgl) begin
         case (force_mode)
             1: fbit = 1'b0;
             2: fbit = (fpos % 3 == 2);
@@ -194,16 +210,16 @@ module tb_zufall_core;
         begin
             fpos = 0;
             force_mode = mode;
-            if (mode == 0) release dut.ero_bit;
-            else           force dut.ero_bit = fbit;
+            if (mode == 0) release dut.u_engine.ero_bit;
+            else           force dut.u_engine.ero_bit = fbit;
         end
     endtask
 
     reg saw_rct = 1'b0, saw_per = 1'b0, saw_apt = 1'b0;
     always @(posedge clk) begin
-        if (dut.fail_rct) saw_rct <= 1'b1;
-        if (dut.fail_per) saw_per <= 1'b1;
-        if (dut.fail_apt) saw_apt <= 1'b1;
+        if (dut.u_engine.fail_rct) saw_rct <= 1'b1;
+        if (dut.u_engine.fail_per) saw_per <= 1'b1;
+        if (dut.u_engine.fail_apt) saw_apt <= 1'b1;
     end
     task clear_saw;
         begin saw_rct = 1'b0; saw_per = 1'b0; saw_apt = 1'b0; end
@@ -378,7 +394,7 @@ module tb_zufall_core;
             reg_write(3'd4, 8'h00); do_clear;
             wait_status(S_HEALTHY, 6000.0, "HEALTHY after leaving LOW");
         end
-        $display("[6b] I2C bus recovery: controller aborts a read with SDA held low");
+        $display("[6b] I2C bus recovery: master aborts a read with SDA held low");
         // case 0: abort inside ID (0x41) after 3 bits; case 1: abort at the
         // first bit of a reserved register (0x00), the worst case (9 clocks)
         begin : recov
@@ -392,7 +408,7 @@ module tb_zufall_core;
                     #(TQ); scl = 1'b1; #(2*TQ); scl = 1'b0; #(TQ);
                 end
                 #(TQ);
-                if (sda) fail("recovery test: expected target to hold SDA low");
+                if (sda) fail("recovery test: expected slave to hold SDA low");
                 stuck = 0;
                 for (k = 0; k < 9 && !sda; k = k + 1) begin
                     scl = 1'b1; #(2*TQ); scl = 1'b0; #(2*TQ);
