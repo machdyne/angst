@@ -143,7 +143,7 @@ module tb_zufall_core;
     integer n_out = 0, n_ones = 0;
 
     always @(posedge clk)
-        if (dut.raw_valid && (dut.out_en || dut.test_mode)) begin
+        if (dut.raw_valid && (dut.out_ok || dut.test_mode)) begin
             ref_q[ref_wr[15:0]] <= dut.raw_bit;
             ref_wr <= ref_wr + 1;
         end
@@ -171,7 +171,7 @@ module tb_zufall_core;
     reg bad_d = 1'b1;
     always @(posedge clk) begin
         if (!fault && bad_d) fail("FAULT low while alarmed / not ready / LOW mode");
-        bad_d <= dut.alarm || !dut.ready || dut.test_mode || dut.clk_fault;
+        bad_d <= !dut.out_ok || dut.test_mode || dut.clk_fault;
     end
 
     // ------------------------------------------------------------------

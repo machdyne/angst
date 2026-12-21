@@ -195,14 +195,14 @@ module zufall_core #(
         else        mon_rst_n <= ~do_clear;
 
     // ---------------- health tests ----------------
-    wire fail_rct, fail_per, fail_apt, apt_window;
+    wire fail_rct, fail_per, fail_apt, apt_window, hit_now;
     zufall_health #(
         .RCT_CUTOFF(RCT_CUTOFF), .LAG_MAX(LAG_MAX), .ROT_LOG2(ROT_LOG2),
         .APT_LOG2W(APT_LOG2W), .APT_CUTOFF(APT_CUTOFF)
     ) u_health (
         .clk(clk), .rst_n(mon_rst_n), .bit_i(raw_bit), .valid_i(raw_valid),
         .fail_rct(fail_rct), .fail_per(fail_per), .fail_apt(fail_apt),
-        .window_done(apt_window)
+        .window_done(apt_window), .hit(hit_now)
     );
 
     wire fbad, fdone1, fdone2, htick;
@@ -266,12 +266,16 @@ module zufall_core #(
 
     wire out_en = ready & ~alarm;
 
+    // The alarm latches two cycles after the failing sample. Withhold that
+    // sample, and drop HEALTHY, from the cycle in which it is tested.
+    wire out_ok = out_en & ~hit_now & ~(fail_rct | fail_per | fail_apt);
+
     // registered, so the pin never glitches; the clock-loss detector acts on
     // the pin directly because it must work while this flop is frozen
     reg healthy;
     always @(posedge clk or negedge rst_n)
         if (!rst_n) healthy <= 1'b0;
-        else        healthy <= out_en & ~test_mode & ~clk_fault;
+        else        healthy <= out_ok & ~test_mode & ~clk_fault;
 
     assign fault = ~healthy | clk_lost;
 
@@ -287,7 +291,7 @@ module zufall_core #(
             pend    <= 1'b0;
         end else begin
             pend <= 1'b0;
-            if (raw_valid && (out_en || test_mode)) begin
+            if (raw_valid && (out_ok || test_mode)) begin
                 out_bit <= raw_bit;
                 pend    <= 1'b1;
             end
