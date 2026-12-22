@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rasterfall fabric explorer</title>
+<meta name="claude:search" content="An interactive map of the Angst Rasterfall FPGA fabric, generated from its architecture description. Click a tile to see its configuration bit map, its routing crossbar and every multiplexer with its sources; pick a routed design to see where its logic cells and wires landed. Black page with a tile grid, like a chip floorplan viewer.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;600&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0a0a0a);--ink:light-dark(#111111,#ececec);--mute:light-dark(#6b6b6b,#8f8f8f);--line:light-dark(#dddddd,#262626);--tile:light-dark(#ececec,#1c1c1c);--ram:light-dark(#cfcfcf,#333333);--io:light-dark(#9a9a9a,#555555);--acc:#ff6a13;--acc2:light-dark(#1f6fd1,#5aa2ff)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 "IBM Plex Sans",system-ui,sans-serif;overflow-x:clip}
+h1{font-size:clamp(32px,5vw,48px);line-height:1.05;margin:0 0 10px;font-weight:600}
+h2{font-size:20px;margin:0 0 6px;font-weight:600}
+code,.mono{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:14px}
+button,select{font:inherit;font-size:16px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:6px;min-height:44px;padding:0 12px}
+select:focus-visible,button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.scroll{overflow-x:auto}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+header{padding:28px max(4vw,16px) 12px;border-bottom:1px solid var(--line)}
+header p{margin:0;max-width:72ch;color:var(--mute)}
+#stats{margin-top:10px;display:flex;flex-wrap:wrap;gap:6px 22px}
+#stats b{font-size:22px;font-weight:600;color:var(--ink)}
+#stats span{color:var(--mute)}
+#ctl{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:14px max(4vw,16px)}
+#ctl label{color:var(--mute);font-size:14px}
+</style>
+<header>
+<h1>Rasterfall fabric explorer</h1>
+<p>Every tile, wire, multiplexer and configuration bit of the generated fabric, read from the same architecture description (<code>gen/arch.py</code>) that the RTL generator and the place-and-route tool use. Click a tile.</p>
+<div id="stats"></div>
+</header>
+<div id="ctl">
+<label for="geom">Geometry</label>
+<select id="geom"><option value="full">full, 512 LUT4</option><option value="r4x4">r4x4, 128 LUT4</option><option value="r2x2">r2x2, 32 LUT4</option></select>
+<label for="design">Routed design</label>
+<select id="design"><option value="">none</option></select>
+<span id="loading" class="mono"></span>
+</div>
+
+<style>
+main{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:18px;padding:0 max(4vw,16px) 40px;max-width:1500px}
+@media(max-width:900px){main{grid-template-columns:minmax(0,1fr)}}
+#gridwrap{position:relative}
+#grid{width:100%;height:auto;display:block;user-select:none}
+#grid .t{cursor:pointer}
+#grid .t:hover rect.b{stroke:var(--acc)}
+#grid rect.b{stroke:var(--bg);stroke-width:1.5}
+#grid .logic rect.b{fill:var(--tile)}
+#grid .ram rect.b{fill:var(--ram)}
+#grid .io rect.b{fill:var(--io)}
+#grid .glob rect.b{fill:none;stroke:var(--line);stroke-dasharray:4 3}
+#grid .sel rect.b{stroke:var(--acc);stroke-width:3}
+#grid .slot{fill:var(--bg);opacity:.55}
+#grid .slot.on{fill:var(--acc);opacity:1}
+#grid text{font:11px "IBM Plex Mono",monospace;fill:var(--mute);pointer-events:none}
+#grid .w-out{stroke:var(--acc2);stroke-width:1.4;opacity:.75}
+#grid .w-in{stroke:var(--mute);stroke-width:1.2;opacity:.6}
+#grid .w-src{stroke:var(--acc);stroke-width:2.4}
+#grid .w-net{stroke:var(--acc);stroke-width:2;opacity:.9}
+#grid .w-net.hi{stroke-width:4;opacity:1}
+#grid .w-dim{opacity:.25}
+#grid circle.p{fill:var(--acc)}
+#key{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:14px;color:var(--mute);margin-top:8px}
+#key i{display:inline-block;width:14px;height:10px;margin-right:5px;vertical-align:middle;border-radius:2px}
+</style>
+<main>
+<section id="gridwrap">
+<svg id="grid" role="img" aria-label="Tile grid"></svg>
+<div id="key"></div>
+</section>
+
+<style>
+#panel h2 .mono{font-size:16px;color:var(--mute);font-weight:400}
+#panel .sub{color:var(--mute);margin:0 0 12px}
+#bits{display:grid;grid-template-columns:repeat(32,minmax(0,1fr));gap:1px;max-width:520px;margin:6px 0 4px}
+#bits div{aspect-ratio:1;border-radius:1px}
+#bits div.v{outline:2px solid var(--ink);outline-offset:-2px}
+#bitkey{display:flex;flex-wrap:wrap;gap:2px 14px;font-size:13px;color:var(--mute);margin-bottom:16px}
+#bitkey i{display:inline-block;width:10px;height:10px;margin-right:4px;vertical-align:middle}
+#xbar{display:block}
+#xbar text{font:10px "IBM Plex Mono",monospace;fill:var(--mute)}
+#xbar .row:hover rect.hl{fill:var(--line)}
+#xbar .row{cursor:pointer}
+#xbar circle{fill:var(--ink)}
+#xbar circle.u{fill:var(--acc);r:3.4}
+#xbar rect.hl{fill:transparent}
+#xbar .row.sel rect.hl{fill:light-dark(#ffe3d1,#3a2010)}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{text-align:left;padding:4px 8px 4px 0;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--mute);font-weight:400}
+tr.used td{color:var(--acc)}
+tr.click{cursor:pointer}
+tr.click:hover td{background:var(--line)}
+details{margin:12px 0}
+summary{cursor:pointer;font-weight:600;min-height:32px}
+.note{font-size:14px;color:var(--mute)}
+</style>
+<section id="panel">
+<h2>Pick a tile</h2>
+<p class="sub">The grid shows the fabric as generated: logic tiles with 8 cells each, the RAM column, I/O tiles around the edge, and the empty corner at (0,0) that holds the global clock configuration.</p>
+</section>
+</main>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const hex = (v, n) => "0x" + v.toString(16).toUpperCase().padStart(n, "0");
+const DIRV = {N:[0,1],E:[1,0],S:[0,-1],W:[-1,0]};
+const FROM = {S:"N",W:"E",N:"S",E:"W"};   // travel direction -> side it arrives from
+const CAT = [
+  ["LUT init", "#ff6a13", n => /^lc\d+_init$/.test(n)],
+  ["cell mode", "#ffb07a", n => /^lc\d+_/.test(n)],
+  ["tile control", "#9b6bff", n => /^(clk|cin|ie|pullup|schmitt|gclk)/.test(n)],
+  ["input mux", "#2fa36b", n => /^imux_/.test(n)],
+  ["single out", "#1f6fd1", n => /^sb_s/.test(n)],
+  ["quad out", "#5ac8fa", n => /^sb_q/.test(n)],
+];
+const st = {F: null, D: [], fab: {}, tile: null, mux: null, net: null, design: null};
+let S = 40;
+
+function catOf(name) { for (const c of CAT) if (c[2](name)) return c; return null; }
+function parse(n) { const m = /^x(\d+)y(\d+)_(.*)$/.exec(n); return m ? {x: +m[1], y: +m[2], r: m[3]} : null; }
+
+async function load(g) {
+  if (!st.fab[g]) {
+    $("loading").textContent = "loading " + g + " ...";
+    const r = await fetch("fabric_" + g + ".json");
+    const F = await r.json();
+    F.tileAt = {};
+    F.drv = {};   // node id -> [tile, mux index]
+    F.fan = {};   // node id -> list of [tile, mux index, sel]
+    for (const t of F.tiles) {
+      F.tileAt[t.x + "_" + t.y] = t;
+      t.m.forEach((m, mi) => {
+        F.drv[m[1]] = [t, mi];
+        m[4].forEach((s, sel) => (F.fan[s] ||= []).push([t, mi, sel]));
+      });
+    }
+    F.id = {}; F.nodes.forEach((n, i) => F.id[n] = i);
+    st.fab[g] = F;
+    $("loading").textContent = "";
+  }
+  st.F = st.fab[g];
+  st.tile = null; st.mux = null; st.net = null;
+  stats(); grid(); designList(); panel();
+}
+
+function stats() {
+  const F = st.F, s = F.stats;
+  const items = [[F.w + " × " + F.h, "tile positions"], [s.muxes.toLocaleString(), "multiplexers"],
+    [s.pips.toLocaleString(), "programmable connections"], [s.bits.toLocaleString(), "configuration bits"],
+    [s.words.toLocaleString(), "configuration words in use"], [hex(F.geometry_word, 8), "GEOMETRY"]];
+  $("stats").innerHTML = items.map(([b, l]) => `<div><b class="mono">${b}</b> <span>${l}</span></div>`).join("");
+}
+
+// ------------------------------------------------------------ geometry on screen
+function cx(x) { return (x + 0.5) * S; }
+function cy(y) { return (st.F.h - 1 - y + 0.5) * S; }
+function slotXY(x, y, i) {
+  const c = i % 2, r = i >> 1;
+  return [x * S + S * (0.33 + c * 0.34), (st.F.h - 1 - y) * S + S * (0.2 + r * 0.2)];
+}
+function wireSeg(n) {
+  const p = parse(n); if (!p) return null;
+  const m = /^([sq])([NESW])(\d+)$/.exec(p.r); if (!m) return null;
+  const [dx, dy] = DIRV[m[2]], k = +m[3], q = m[1] === "q";
+  const len = q ? st.F.qlen : 1;
+  const off = q ? (k ? 0.36 : -0.36) : (k - 3.5) * 0.04;
+  const px = -dy, py = dx;            // perpendicular (x right, y up)
+  const sx = p.x + dx * 0.3 + px * off, sy = p.y + dy * 0.3 + py * off;
+  const ex = p.x + dx * (len - 0.3) + px * off, ey = p.y + dy * (len - 0.3) + py * off;
+  return [cx(sx), cy(sy), cx(ex), cy(ey)];
+}
+function pointOf(n) {
+  const p = parse(n); if (!p) return null;
+  let m = /^o(\d+)$/.exec(p.r); if (m) return slotXY(p.x, p.y, +m[1]);
+  m = /^lc(\d+)_i\d$/.exec(p.r); if (m) return slotXY(p.x, p.y, +m[1]);
+  return [cx(p.x), cy(p.y)];
+}
+function line(seg, cls) { return seg ? `<line class="${cls}" x1="${seg[0].toFixed(1)}" y1="${seg[1].toFixed(1)}" x2="${seg[2].toFixed(1)}" y2="${seg[3].toFixed(1)}"/>` : ""; }
+
+function grid() {
+  const F = st.F, svg = $("grid");
+  S = Math.max(28, Math.min(64, (svg.clientWidth || 640) / F.w));
+  svg.setAttribute("viewBox", `0 0 ${F.w * S} ${F.h * S}`);
+  const ioNum = {}; F.io.forEach(([x, y], i) => ioNum[x + "_" + y] = i);
+  let h = "";
+  for (const t of F.tiles) {
+    const k = t.k === "logic" ? "logic" : t.k.startsWith("ram") ? "ram" : t.k.startsWith("io") ? "io" : "glob";
+    const X = t.x * S, Y = (F.h - 1 - t.y) * S, key = t.x + "_" + t.y;
+    h += `<g class="t ${k}" data-t="${key}"><rect class="b" x="${X + 1}" y="${Y + 1}" width="${S - 2}" height="${S - 2}" rx="3"/>`;
+    if (k === "logic") for (let i = 0; i < F.lcs; i++) { const [sx, sy] = slotXY(t.x, t.y, i); h += `<rect class="slot" data-s="${key}_${i}" x="${sx - S * 0.12}" y="${sy - S * 0.065}" width="${S * 0.24}" height="${S * 0.13}" rx="1"/>`; }
+    if (k === "io") h += `<text x="${X + S / 2}" y="${Y + S / 2 + 4}" text-anchor="middle">${ioNum[key]}</text>`;
+    if (k === "ram" && t.k === "ram_lo") h += `<text x="${X + S / 2}" y="${Y + S / 2 + 4}" text-anchor="middle">RAM${(t.y - 1) / 2}</text>`;
+    h += `</g>`;
+  }
+  h += `<g id="ov"></g>`;
+  svg.innerHTML = h;
+  $("key").innerHTML = [["var(--tile)", "logic tile"], ["var(--ram)", "RAM tile"], ["var(--io)", "I/O tile (number)"],
+    ["var(--acc2)", "wires the selected tile drives"], ["var(--mute)", "wires arriving"], ["var(--acc)", "selected sources, or routed design"]]
+    .map(([c, l]) => `<span><i style="background:${c}"></i>${l}</span>`).join("");
+  overlay();
+}
+
+function overlay() {
+  const F = st.F; let h = "";
+  const t = st.tile;
+  const D = st.design;
+  if (D) {
+    const nets = D.nets;
+    nets.forEach((n, ni) => {
+      const cls = "w-net" + (st.net === null ? "" : st.net === ni ? " hi" : " w-dim");
+      for (const p of n.pips) {
+        const seg = wireSeg(p[1]);
+        if (seg) h += line(seg, cls);
+        else { const pt = pointOf(p[1]); if (pt && (st.net === null || st.net === ni)) h += `<circle class="p" cx="${pt[0]}" cy="${pt[1]}" r="2.6"/>`; }
+      }
+    });
+  }
+  if (t && !D) {
+    for (const m of t.m) { const seg = wireSeg(F.nodes[m[1]]); if (seg) h += line(seg, "w-out"); }
+    const seen = new Set();
+    for (const m of t.m) for (const s of m[4]) { if (seen.has(s)) continue; seen.add(s); const nm = F.nodes[s], p = parse(nm); if (p && (p.x !== t.x || p.y !== t.y)) h += line(wireSeg(nm), "w-in"); }
+  }
+  if (t && st.mux !== null) {
+    const m = t.m[st.mux];
+    for (const s of m[4]) { const nm = F.nodes[s]; const seg = wireSeg(nm); if (seg) h += line(seg, "w-src"); else { const pt = pointOf(nm); if (pt) h += `<circle class="p" cx="${pt[0]}" cy="${pt[1]}" r="3"/>`; } }
+    const seg = wireSeg(F.nodes[m[1]]); if (seg) h += line(seg, "w-out");
+  }
+  $("ov").innerHTML = h;
+  for (const g of document.querySelectorAll("#grid .t")) g.classList.toggle("sel", !!t && g.dataset.t === t.x + "_" + t.y);
+  for (const r of document.querySelectorAll("#grid .slot")) r.classList.remove("on");
+  if (D) for (const lc of D.lcs) { const r = document.querySelector(`#grid .slot[data-s="${lc.x}_${lc.y}_${lc.i}"]`); if (r) r.classList.add("on"); }
+}
+
+// ------------------------------------------------------------ tile panel
+function tileBits(t) {
+  if (!st.design) return null;
+  const h = st.design.bits[t.x + "_" + t.y];
+  return h ? BigInt("0x" + h) : 0n;
+}
+function srcLabel(t, nm) {
+  if (nm === "c0") return "constant 0";
+  if (nm === "c1") return "constant 1";
+  if (nm.startsWith("gclk")) return "global " + nm.toUpperCase();
+  const p = parse(nm); if (!p) return nm;
+  let m = /^([sq])([NESW])(\d+)$/.exec(p.r);
+  if (m) return (m[1] === "s" ? "single " : "quad ") + m[3] + " from the " + {N:"south",S:"north",E:"west",W:"east"}[m[2]] + ` (driven by tile ${p.x},${p.y})`;
+  m = /^o(\d+)$/.exec(p.r); if (m) return (p.x === t.x && p.y === t.y ? "own " : `tile ${p.x},${p.y} `) + "cell output O" + m[1];
+  if (p.r === "i") return `pad input of I/O tile ${p.x},${p.y}`;
+  m = /^do(\d+)$/.exec(p.r); if (m) return `RAM data out DO${m[1]}`;
+  return nm;
+}
+function dstLabel(nm) {
+  const p = parse(nm); if (!p) return nm;
+  let m = /^([sq])([NESW])(\d+)$/.exec(p.r);
+  if (m) return (m[1] === "s" ? "single " : "quad ") + m[3] + " heading " + {N:"north",S:"south",E:"east",W:"west"}[m[2]];
+  m = /^lc(\d+)_i(\d)$/.exec(p.r); if (m) return `cell ${m[1]} input I${m[2]}`;
+  return {ce: "tile clock enable", sr: "tile set/reset", o: "pad output", oe: "pad output enable", we: "RAM write enable", en: "RAM enable"}[p.r] || p.r.replace(/^addr/, "RAM ADDR").replace(/^di/, "RAM DI");
+}
+
+function panel() {
+  const P = document.getElementById("panel"), F = st.F, t = st.tile, D = st.design;
+  if (!t) {
+    P.innerHTML = D ? netPanel() : `<h2>Pick a tile</h2><p class="sub">The grid shows the fabric as generated: logic tiles with 8 cells each, the RAM column, I/O tiles around the edge, and the empty corner at (0,0) that holds the global clock configuration.</p>`;
+    bindNets(); return;
+  }
+  const base = (t.x << 8) | (t.y << 4);
+  const kind = {logic: "logic tile", ram_lo: "RAM tile, lower half", ram_hi: "RAM tile, upper half", global: "global configuration",
+    io_n: "I/O tile, north edge", io_s: "I/O tile, south edge", io_e: "I/O tile, east edge", io_w: "I/O tile, west edge"}[t.k];
+  // bit map
+  const owner = new Array(512).fill(null);
+  for (const f of t.f) for (let b = 0; b < f[2]; b++) owner[f[1] + b] = f[0];
+  for (const m of t.m) for (let b = 0; b < m[3]; b++) owner[m[2] + b] = m[0];
+  const V = tileBits(t);
+  let bits = "";
+  for (let i = 0; i < 512; i++) {
+    const o = owner[i], c = o ? catOf(o) : null;
+    const on = V !== null && ((V >> BigInt(i)) & 1n) === 1n;
+    bits += `<div class="${on ? "v" : ""}" style="background:${c ? c[1] : "var(--line)"}" title="word ${i >> 5}, bit ${i & 31}${o ? ": " + esc(o) : ": not implemented"}${on ? " = 1" : ""}"></div>`;
+  }
+  let h = `<h2>Tile ${t.x},${t.y} <span class="mono">${esc(kind)}</span></h2>
+  <p class="sub">Configuration words <code>${hex(base, 4)}</code>–<code>${hex(base + 15, 4)}</code> · ${t.n} of 512 bits used · ${t.m.length} multiplexers</p>
+  <div class="note">Configuration bits: 16 words of 32 (one row per word, bit 0 at the left)${D ? "; outlined bits are 1 in “" + esc(D.top) + "”" : ""}.</div>
+  <div id="bits">${bits}</div>
+  <div id="bitkey">${CAT.map(c => `<span><i style="background:${c[1]}"></i>${c[0]}</span>`).join("")}<span><i style="background:var(--line)"></i>not implemented</span></div>`;
+  if (t.m.length) h += `<h2>Routing crossbar</h2><p class="note">One row per multiplexer of this tile, one column per signal it can choose. Every dot is a programmable connection${D ? "; orange dots are used by the design" : ""}. Click a row.</p><div class="scroll"><svg id="xbar"></svg></div>`;
+  h += muxDetail(t);
+  if (t.f.length) h += `<details><summary>Configuration fields (${t.f.length})</summary><div class="scroll"><table><tr><th>field</th><th>bits</th><th>word</th>${V !== null ? "<th>value</th>" : ""}</tr>${t.f.map(f => `<tr><td class="mono">${esc(f[0])}</td><td class="mono">${f[1]}${f[2] > 1 ? "–" + (f[1] + f[2] - 1) : ""}</td><td class="mono">${hex(base + (f[1] >> 5), 4)}</td>${V !== null ? `<td class="mono">${hex(Number((V >> BigInt(f[1])) & ((1n << BigInt(f[2])) - 1n)), Math.ceil(f[2] / 4))}</td>` : ""}</tr>`).join("")}</table></div></details>`;
+  if (D) h += netPanel();
+  P.innerHTML = h;
+  if (t.m.length) xbar(t);
+  bindNets();
+}
+
+function muxDetail(t) {
+  if (st.mux === null) return "";
+  const F = st.F, m = t.m[st.mux], base = (t.x << 8) | (t.y << 4), V = tileBits(t);
+  const cur = V === null ? null : Number((V >> BigInt(m[2])) & ((1n << BigInt(m[3])) - 1n));
+  return `<h2 style="margin-top:14px">${esc(m[0])} <span class="mono">drives ${esc(dstLabel(F.nodes[m[1]]))}</span></h2>
+  <p class="sub">Select field: bits ${m[2]}–${m[2] + m[3] - 1} of the tile (word <code>${hex(base + (m[2] >> 5), 4)}</code>, bit ${m[2] & 31}${(m[2] & 31) + m[3] > 32 ? ", continues in the next word" : ""}), ${m[3]} bits for ${m[4].length} inputs. The all-zero value selects input 0, a constant, so an empty configuration drives nothing.</p>
+  <div class="scroll"><table><tr><th>select</th><th>source</th><th>node</th></tr>${m[4].map((s, i) => `<tr class="${cur === i ? "used" : ""}"><td class="mono">${i.toString(2).padStart(m[3], "0")}</td><td>${esc(srcLabel(t, F.nodes[s]))}</td><td class="mono">${esc(F.nodes[s])}</td></tr>`).join("")}</table></div>`;
+}
+
+function xbar(t) {
+  const F = st.F, svg = $("xbar"), me = t.x + "_" + t.y;
+  // columns: every distinct source, grouped
+  const set = new Map();
+  for (const m of t.m) for (const s of m[4]) set.set(s, F.nodes[s]);
+  const group = nm => {
+    if (nm === "c0" || nm === "c1") return [9, nm];
+    if (nm.startsWith("gclk")) return [8, nm];
+    const p = parse(nm), m = /^([sq])([NESW])(\d+)$/.exec(p.r);
+    if (m) return [(m[1] === "s" ? 0 : 4) + "NESW".indexOf(FROM[m[2]]), m[3].padStart(2, "0")];
+    return [7.5, p.r];
+  };
+  const cols = [...set.keys()].sort((a, b) => { const A = group(set.get(a)), B = group(set.get(b)); return A[0] - B[0] || (A[1] < B[1] ? -1 : 1); });
+  const ci = new Map(cols.map((c, i) => [c, i]));
+  const gname = ["singles from N", "singles from E", "singles from S", "singles from W", "quads from N", "quads from E", "quads from S", "quads from W", "global", "const"];
+  const cw = 9, rh = 9, left = 104, top = 92, W = left + cols.length * cw + 10, H = top + t.m.length * rh + 6;
+  svg.setAttribute("width", W); svg.setAttribute("height", H); svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  const V = tileBits(t);
+  let h = "", lastG = -1, gi = 0;
+  cols.forEach((c, i) => {
+    const g = group(set.get(c))[0];
+    if (g !== lastG) { const ly = top - 52 - (gi++ % 3) * 12; h += `<line x1="${left + i * cw - 1}" y1="${ly + 3}" x2="${left + i * cw - 1}" y2="${H}" stroke="var(--line)"/><text x="${left + i * cw + 2}" y="${ly}">${gname[g] || "cell outputs"}</text>`; lastG = g; }
+    const nm = set.get(c), p = parse(nm);
+    const lab = p ? (/^[sq]/.test(p.r) ? p.r.slice(2) : p.r) : nm;
+    h += `<text transform="translate(${left + i * cw + 6},${top - 4}) rotate(-90)">${esc(lab)}</text>`;
+  });
+  t.m.forEach((m, r) => {
+    const y = top + r * rh;
+    const cur = V === null ? -1 : Number((V >> BigInt(m[2])) & ((1n << BigInt(m[3])) - 1n));
+    h += `<g class="row${st.mux === r ? " sel" : ""}" data-m="${r}"><rect class="hl" x="0" y="${y}" width="${W}" height="${rh}"/><text x="${left - 6}" y="${y + 8}" text-anchor="end">${esc(m[0].replace(/^imux_/, "").replace(/^sb_/, "→"))}</text>`;
+    m[4].forEach((s, sel) => { const nm = F.nodes[s]; if (nm === "c0") return; h += `<circle class="${cur === sel && cur > 0 ? "u" : ""}" cx="${left + ci.get(s) * cw + 4.5}" cy="${y + 4.5}" r="2"/>`; });
+    h += `</g>`;
+  });
+  svg.innerHTML = h;
+  svg.querySelectorAll(".row").forEach(g => g.addEventListener("click", () => { st.mux = +g.dataset.m; panel(); overlay(); }));
+}
+
+// ------------------------------------------------------------ designs
+function designList() {
+  const sel = $("design"), g = st.F.geom;
+  sel.innerHTML = `<option value="">none</option>` + st.D.map((d, i) => d.geometry === g ? `<option value="${i}">${esc(d.top)}</option>` : "").join("");
+  st.design = null;
+}
+function netPanel() {
+  const D = st.design;
+  const lcs = D.lcs.map(l => `<tr><td class="mono">${l.x},${l.y} cell ${l.i}</td><td class="mono">${hex(l.init, 4)}</td><td>${l.ff ? "yes" : ""}</td><td class="mono">${esc(l.out)}</td></tr>`).join("");
+  const nets = D.nets.map((n, i) => `<tr class="click${st.net === i ? " used" : ""}" data-n="${i}"><td class="mono">${esc(n.name)}</td><td>${n.pips.length}</td><td class="mono">${esc(n.src)}</td></tr>`).join("");
+  let h = `<h2 style="margin-top:14px">${esc(D.top)} on ${esc(D.geometry)}</h2><p class="sub">${D.lcs.length} logic cells (orange slots), ${D.nets.length} routed nets. Click a net to follow it; click a tile to see its bits.</p>
+  <details open><summary>Nets</summary><div class="scroll"><table><tr><th>net</th><th>multiplexers set</th><th>driven from</th></tr>${nets}</table></div></details>`;
+  if (st.net !== null) {
+    const n = D.nets[st.net];
+    h += `<details open><summary>Route of ${esc(n.name)}</summary><div class="scroll"><table><tr><th>tile</th><th>multiplexer</th><th>select</th><th>from</th><th>to</th></tr>${n.pips.map(p => `<tr><td class="mono">${esc(p[2].slice(1).replace("_", ","))}</td><td class="mono">${esc(p[3])}</td><td class="mono">${p[4]}</td><td class="mono">${esc(p[0])}</td><td class="mono">${esc(p[1])}</td></tr>`).join("")}</table></div></details>`;
+  }
+  h += `<details><summary>Logic cells</summary><div class="scroll"><table><tr><th>place</th><th>LUT init</th><th>flip-flop</th><th>output net</th></tr>${lcs}</table></div></details>`;
+  return h;
+}
+function bindNets() {
+  document.querySelectorAll("#panel tr[data-n]").forEach(r => r.addEventListener("click", () => { const i = +r.dataset.n; st.net = st.net === i ? null : i; panel(); overlay(); }));
+}
+
+// ------------------------------------------------------------ events
+$("grid").addEventListener("click", e => {
+  const g = e.target.closest(".t"); if (!g) return;
+  const t = st.F.tileAt[g.dataset.t];
+  st.tile = st.tile === t ? null : t; st.mux = null;
+  panel(); overlay();
+});
+$("geom").addEventListener("change", e => load(e.target.value));
+$("design").addEventListener("change", e => {
+  st.design = e.target.value === "" ? null : st.D[+e.target.value]; st.net = null;
+  panel(); overlay();
+});
+const ro = new ResizeObserver(() => { if (st.F) grid(); });
+ro.observe($("gridwrap"));
+
+(async () => {
+  try { st.D = await (await fetch("designs.json")).json(); } catch (e) { st.D = []; }
+  await load("full");
+  const dsel = st.D.findIndex(d => d.geometry === "full" && d.top === "counter");
+  if (dsel >= 0) { $("design").value = String(dsel); st.design = st.D[dsel]; }
+  st.tile = null;
+  const first = st.design && st.design.lcs[0];
+  if (first) st.tile = st.F.tileAt[first.x + "_" + first.y];
+  panel(); overlay();
+})();
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,8 @@
+# blink on r2x2 for the build A hardware test: q[1..3] appear on the
+# board LEDs (IO1..IO3); en is pulled up on the board.
+set_io q[0] IO0
+set_io q[1] IO1
+set_io q[2] IO2
+set_io q[3] IO3
+set_io en IO4
+set_io clk IO7

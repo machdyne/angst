@@ -1,0 +1,13 @@
+# Angst Rasterfall synthesis (Yosys). Expects the design read and
+# hierarchy -top set by the caller; writes nothing.
+proc
+flatten
+synth -flatten -run coarse
+synth -flatten -run fine:check -noabc
+dfflegalize -cell $_DFFE_PP_ 01 -cell $_DFFE_NP_ 01 -cell $_SDFFE_PP0P_ 01 -cell $_SDFFE_PP1P_ 01 -cell $_SDFFE_NP0P_ 01 -cell $_SDFFE_NP1P_ 01 -cell $_DFFE_PP0P_ 01 -cell $_DFFE_PP1P_ 01 -cell $_DFFE_NP0P_ 01 -cell $_DFFE_NP1P_ 01
+abc -lut 4
+opt_clean
+read_verilog -lib syn/rf_cells.v
+techmap -map syn/rf_map.v
+opt_clean -purge
+stat

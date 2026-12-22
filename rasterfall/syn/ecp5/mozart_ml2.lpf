@@ -1,0 +1,21 @@
+# Rasterfall emulation build A on Machdyne Mozart ML2 (LFE5U-45F).
+# ML2 has a different pinout from ML1 (see machdyne/zeitlos
+# boards/mozart_ml2.lpf): CLK_48 on C7, UART0 on B3/A2, LED_B on T4.
+# UART: bridged to USB by the carrier's RP2040 (/dev/ttyACM0; baud rate
+# set by the host, use 115200). No user I/O pins: every fabric I/O reads 1.
+# LED_B shows fabric output IO1 (blinks with the blink design).
+SYSCONFIG CONFIG_IOVOLTAGE=3.3 COMPRESS_CONFIG=ON MCCLK_FREQ=2.4 MASTER_SPI_PORT=DISABLE SLAVE_SPI_PORT=DISABLE SLAVE_PARALLEL_PORT=DISABLE CONFIG_MODE=SPI_SERIAL;
+LOCATE COMP "clk" SITE "C7";
+IOBUF PORT "clk" PULLMODE=NONE IO_TYPE=LVCMOS33;
+FREQUENCY PORT "clk" 48 MHZ;
+LOCATE COMP "uart_tx" SITE "B3";
+IOBUF PORT "uart_tx" IO_TYPE=LVCMOS33;
+LOCATE COMP "uart_rx" SITE "A2";
+IOBUF PORT "uart_rx" IO_TYPE=LVCMOS33 PULLMODE=UP;
+LOCATE COMP "led[0]" SITE "T4";
+IOBUF PORT "led[0]" IO_TYPE=LVCMOS33;
+# M8 is SYS_RST_N, the module reset the carrier's RP2040 watches (falling
+# edge = reset, back to the menu). Left unused it could be pulled low; held
+# released, open drain, as machboot does (machboot boards/mozart_ml2.lpf).
+LOCATE COMP "programn" SITE "M8";
+IOBUF PORT "programn" IO_TYPE=LVCMOS33 OPENDRAIN=ON;

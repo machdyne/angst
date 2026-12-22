@@ -1,0 +1,27 @@
+# Rasterfall emulation build A on Machdyne Lakritz (LFE5U-25F).
+# UART: 3.3 V USB-UART adapter on PMOD A (Zeitlos UART0 positions):
+#       pin 2 = FPGA TX (to adapter RX), pin 3 = FPGA RX (from adapter TX).
+# User I/O (fabric r2x2 IO0..IO5) on PMOD A pins 1, 4, 7-10; pulled up.
+# LED_B shows fabric output IO1 (it blinks with the blink design, so its
+# polarity does not matter).
+LOCATE COMP "clk" SITE "A7";
+IOBUF PORT "clk" IO_TYPE=LVCMOS33;
+FREQUENCY PORT "clk" 48.0 MHz;
+LOCATE COMP "uart_tx" SITE "B12";
+IOBUF PORT "uart_tx" IO_TYPE=LVCMOS33;
+LOCATE COMP "uart_rx" SITE "B13";
+IOBUF PORT "uart_rx" IO_TYPE=LVCMOS33 PULLMODE=UP;
+LOCATE COMP "led[0]" SITE "A2";
+IOBUF PORT "led[0]" IO_TYPE=LVCMOS33;
+LOCATE COMP "io[0]" SITE "B11";
+LOCATE COMP "io[1]" SITE "B14";
+LOCATE COMP "io[2]" SITE "A11";
+LOCATE COMP "io[3]" SITE "A12";
+LOCATE COMP "io[4]" SITE "A13";
+LOCATE COMP "io[5]" SITE "A14";
+IOBUF PORT "io[0]" IO_TYPE=LVCMOS33 PULLMODE=UP;
+IOBUF PORT "io[1]" IO_TYPE=LVCMOS33 PULLMODE=UP;
+IOBUF PORT "io[2]" IO_TYPE=LVCMOS33 PULLMODE=UP;
+IOBUF PORT "io[3]" IO_TYPE=LVCMOS33 PULLMODE=UP;
+IOBUF PORT "io[4]" IO_TYPE=LVCMOS33 PULLMODE=UP;
+IOBUF PORT "io[5]" IO_TYPE=LVCMOS33 PULLMODE=UP;

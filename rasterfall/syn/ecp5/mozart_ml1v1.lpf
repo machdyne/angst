@@ -1,0 +1,19 @@
+# Rasterfall emulation build A on Machdyne Mozart ML1 v1 (LFE5U-45F).
+# Balls from machdyne/sechzig pcb/ml1_v1/ml1.kicad_pcb (U1 pad nets):
+#   A7 SYS_CLK48 (48 MHz from the carrier's RP2040), B3 UART_TX, A2 UART_RX,
+#   M8 SYS_RST_N. ML1 v1 has no LED; B4/C4/P1 are unconnected (they are the
+#   UART and LED on ML1 v2).
+# UART: bridged to USB by the carrier's RP2040 (/dev/ttyACM0; baud rate set
+# by the host, use 115200). No user I/O pins: every fabric I/O reads 1.
+SYSCONFIG CONFIG_IOVOLTAGE=3.3 COMPRESS_CONFIG=ON MCCLK_FREQ=2.4 MASTER_SPI_PORT=DISABLE SLAVE_SPI_PORT=DISABLE SLAVE_PARALLEL_PORT=DISABLE CONFIG_MODE=SPI_SERIAL;
+LOCATE COMP "clk" SITE "A7";
+IOBUF PORT "clk" IO_TYPE=LVCMOS33;
+FREQUENCY PORT "clk" 48 MHZ;
+LOCATE COMP "uart_tx" SITE "B3";
+IOBUF PORT "uart_tx" IO_TYPE=LVCMOS33;
+LOCATE COMP "uart_rx" SITE "A2";
+IOBUF PORT "uart_rx" IO_TYPE=LVCMOS33 PULLMODE=UP;
+# M8 is SYS_RST_N, the module reset the carrier's RP2040 watches: held
+# released, open drain.
+LOCATE COMP "programn" SITE "M8";
+IOBUF PORT "programn" IO_TYPE=LVCMOS33 OPENDRAIN=ON;
