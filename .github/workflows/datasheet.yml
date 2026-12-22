@@ -8,7 +8,10 @@
 #   * pull requests: build only (PDFs as a workflow artifact)
 # GitHub ties every release to a tag; datasheet-main is moved to the pushed
 # commit each time. No other tags are used.
-# Datasheets: zufall/ (Angst Zufall, angst-zufall-datasheet.pdf).
+# Datasheets: one per member, angst-<member>-datasheet.pdf:
+#   zufall/ (Angst Zufall), einfall/ (Angst Einfall),
+#   rasterfall/ (Angst Rasterfall). A member directory that is missing is
+#   skipped.
 
 name: datasheet
 
@@ -41,10 +44,16 @@ jobs:
       - name: Build datasheets
         run: |
           mkdir -p out
-          make -C zufall datasheet || { cat zufall/build/datasheet/latexmk.log; exit 1; }
-          cp zufall/build/angst-zufall-datasheet.pdf out/
-          REV=$(sed -n 's/.*\\newcommand{\\docrev}{\([^}]*\)}.*/\1/p' zufall/doc/datasheet/zufall.tex)
-          echo "ZUFALL_REV=$REV" >> "$GITHUB_ENV"
+          NOTES=""
+          for m in zufall einfall rasterfall; do
+            [ -d "$m" ] || continue
+            make -C "$m" datasheet || { cat "$m/build/datasheet/latexmk.log"; exit 1; }
+            cp "$m/build/angst-$m-datasheet.pdf" out/
+            REV=$(sed -n 's/.*\\newcommand{\\docrev}{\([^}]*\)}.*/\1/p' "$m/doc/datasheet/$m.tex")
+            NAME="Angst $(echo "${m:0:1}" | tr a-z A-Z)${m:1}"
+            NOTES="${NOTES:+$NOTES, }$NAME Rev. ${REV:-?}"
+          done
+          echo "DATASHEETS=$NOTES" >> "$GITHUB_ENV"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -57,7 +66,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           TITLE="Datasheets"
-          NOTES="Angst Zufall datasheet Rev. ${ZUFALL_REV}, built from ${GITHUB_SHA::7} on main. Updated on every push."
+          NOTES="Datasheets: ${DATASHEETS}. Built from ${GITHUB_SHA::7} on main. Updated on every push."
           git tag -f datasheet-main "$GITHUB_SHA"
           git push -f origin refs/tags/datasheet-main
           if gh release view datasheet-main > /dev/null 2>&1; then

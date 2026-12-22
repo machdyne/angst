@@ -5,8 +5,8 @@ Angst is a family of long-lived, openly licensed silicon by [Lone Semiconductor]
 | Member | What | Directory | Datasheet | Status |
 |---|---|---|---|---|
 | **Angst Zufall** | open ring-oscillator true random number generator, as a stand-alone device or as IP | [`zufall/`](zufall/) | [PDF](../../releases/download/datasheet-main/angst-zufall-datasheet.pdf) | gateware for the iCE40LP384, tested on hardware; ASIC under evaluation |
-| **Angst Einfall** | long-life microcontroller: our own RISC-V core (Nudel, RV32EC), firmware and data in external SPI F-RAM or EEPROM, loader and Sechs interface in hardware, Zufall on the die | [`einfall/`](einfall/) | draft (`make -C einfall datasheet`) | in development |
-| **Angst Rasterfall** | open FPGA: a small fabric of 4-input LUTs with a documented bitstream, our own generator and place-and-route, configuration in external memory with CRC and readback | [`rasterfall/`](rasterfall/) | draft (`make -C rasterfall datasheet`) | fabric RTL generated and verified in simulation and with formal equivalence checks; emulation gateware tested on hardware (ECP5) |
+| **Angst Einfall** | long-life microcontroller: our own RISC-V core (Nudel, RV32EC), firmware and data in external SPI F-RAM or EEPROM, loader and Sechs interface in hardware, Zufall on the die | [`einfall/`](einfall/) | [PDF](../../releases/download/datasheet-main/angst-einfall-datasheet.pdf) (draft) | in development |
+| **Angst Rasterfall** | open FPGA: a small fabric of 4-input LUTs with a documented bitstream, our own generator and place-and-route, configuration in external memory with CRC and readback | [`rasterfall/`](rasterfall/) | [PDF](../../releases/download/datasheet-main/angst-rasterfall-datasheet.pdf) (draft) | fabric RTL generated and verified in simulation and with formal equivalence checks; emulation gateware tested on hardware (ECP5) |
 
 More members may follow. Zufall was called Angst until December 2026; the
 name now stands for the family.

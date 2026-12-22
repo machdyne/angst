@@ -1,0 +1,1192 @@
+% Copyright (c) 2026 Lone Dynamics Corporation. All rights reserved.
+% Angst is released under the LDOL; see LICENSE.md.
+%
+% Lone Semiconductor Angst Einfall -- draft datasheet (specification v0)
+% Build from einfall/:  make datasheet   (-> build/angst-einfall-datasheet.pdf)
+
+\documentclass[10pt,a4paper]{article}
+
+\usepackage[a4paper, top=32mm, bottom=22mm, left=18mm, right=18mm, headheight=14mm, headsep=8mm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[scaled]{helvet}
+\renewcommand{\familydefault}{\sfdefault}
+\usepackage{xcolor}
+\usepackage{graphicx}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta, positioning, calc}
+\usepackage{booktabs, tabularx, multirow, array, longtable}
+\usepackage{enumitem}
+\usepackage{multicol}
+\usepackage{fancyhdr}
+\usepackage{lastpage}
+\usepackage{titlesec}
+\usepackage[hidelinks]{hyperref}
+\usepackage[firstpageonly=false, angle=0, scale=1, color=black!6, vpos=0.5\paperheight]{draftwatermark}
+\SetWatermarkText{\fontsize{90}{90}\selectfont DRAFT}
+
+\definecolor{lsgrey}{gray}{0.35}
+\setlist{itemsep=1pt, topsep=3pt, parsep=0pt}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{4pt}
+
+\titleformat{\section}{\large\bfseries}{\thesection}{0.6em}{}[\vspace{-0.6ex}\rule{\linewidth}{0.6pt}]
+\titleformat{\subsection}{\normalsize\bfseries}{\thesubsection}{0.6em}{}
+\titlespacing*{\section}{0pt}{12pt}{6pt}
+\titlespacing*{\subsection}{0pt}{8pt}{3pt}
+
+\input{lslogo}
+\input{pinout}
+
+\newcommand{\docrev}{0.7}
+\newcommand{\docdate}{December 2026}
+\newcommand{\TBD}{\textcolor{lsgrey}{TBD}}
+\newcommand{\sig}[1]{\textsf{\textbf{#1}}}
+\newcommand{\reg}[1]{\texttt{#1}}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+
+% register tables: \begin{center}\small\begin{tabularx}{\linewidth}{\regcols}\reghead ... \regfoot
+\newcommand{\regcols}{@{}l l c l X@{}}
+\newcommand{\reghead}{\toprule \textbf{Offset} & \textbf{Name} & \textbf{Acc.} & \textbf{Reset} & \textbf{Description} \\ \midrule}
+
+% ---------------------------------------------------------------- header: black band
+\pagestyle{fancy}
+\fancyhf{}
+\renewcommand{\headrulewidth}{0pt}
+\fancyhead[C]{%
+  \begin{tikzpicture}[remember picture, overlay]
+    \fill[black] (current page.north west) rectangle ([yshift=-20mm]current page.north east);
+    \node[anchor=west] at ([xshift=18mm, yshift=-10mm]current page.north west)
+      {\lslogo{12mm}{white}{black}};
+    \node[anchor=west, text=white, font=\bfseries\large] at ([xshift=34mm, yshift=-10mm]current page.north west)
+      {L\,O\,N\,E\quad S\,E\,M\,I\,C\,O\,N\,D\,U\,C\,T\,O\,R};
+    \node[anchor=east, text=white, align=right, font=\small] at ([xshift=-18mm, yshift=-10mm]current page.north east)
+      {{\large\bfseries ANGST EINFALL}\\[0.4mm] Long-life RISC-V microcontroller\\ Draft datasheet \textperiodcentered\ Rev.\ \docrev};
+  \end{tikzpicture}}
+\fancyfoot[L]{\scriptsize \textcopyright\ 2026 Lone Dynamics Corporation \quad lonesemi.com \quad Draft: a specification for a device in design; everything may change.}
+\fancyfoot[R]{\small \thepage\,/\,\pageref{LastPage}}
+\renewcommand{\footrulewidth}{0.4pt}
+
+\begin{document}
+
+% =====================================================================
+\begin{center}
+  {\fontsize{30}{34}\selectfont\bfseries Angst Einfall}\\[4pt]
+  {\Large Long-Life RISC-V Microcontroller}\\[3pt]
+  {\normalsize with no on-chip program memory, a hardware Sechs interface and Angst Zufall on the die}
+\end{center}
+\vspace{2mm}
+
+\begin{multicols}{2}
+\section*{Features}
+\begin{itemize}[leftmargin=*]
+  \item \textbf{Nudel CPU:} RV32EC + Zicsr, digit-serial, machine mode,
+        interrupts, WFI sleep
+  \item \textbf{Nothing on the die wears out:} firmware and data in an
+        external SPI F-RAM, EEPROM or flash
+  \item Execute in place from SPI memory, with prefetch; plain stores
+        write F-RAM and EEPROM
+  \item \textbf{Sleeping is one load:} until a chosen event or a timeout,
+        with the CPU stopped and the SPI memory deselected
+  \item \textbf{Built to run from F-RAM:} sleep, CPU clock divider, read
+        counter, rules for long F-RAM life
+  \item Hardware write protection of the firmware region
+  \item 2\,KB SRAM; programs can also run from SRAM only
+  \item \textbf{No boot ROM:} hardware image check (header + CRC-32)
+        before the CPU starts
+  \item \textbf{Minimal Sechs module in hardware:} I\textsuperscript{2}C
+        slave, boot window, core registers, program registers in SRAM;
+        the rest of Sechs is left to firmware
+  \item \textbf{Unbrickable:} its programming mode is a hardware loader,
+        always available: memory access, SPI pass-through, halt, step,
+        registers
+  \item SPI memory holds pure user code, or optionally a bootloader in
+        firmware that adds updates over UART and I\textsuperscript{2}C
+  \item \textbf{Works without external memory} as an
+        I\textsuperscript{2}C coprocessor: programs loaded into SRAM
+  \item C/D pins: GPIO, UART with autobaud, PWM, I\textsuperscript{2}C master
+  \item 64-bit timer with calibrated tick, always-on watchdog, CRC engine
+  \item \textbf{Angst Zufall} true random number generator on the die
+  \item Internal oscillator, trimmed and calibrated; optional external clock
+  \item Single 3.3\,V supply; QFN-12 (provisional)
+  \item Lone Dynamics Open License (LDOL): RTL to GDS with open tools
+\end{itemize}
+
+\columnbreak
+\section*{Applications}
+\begin{itemize}[leftmargin=*]
+  \item Sechs modules (Machdyne Zw\"olf form factor)
+  \item Controllers meant to run for decades: timers, pumps, lighting
+  \item Machdyne BASIC, natively
+  \item Auditable embedded systems with a measurable entropy source
+\end{itemize}
+
+\section*{Description}
+Einfall is a small microcontroller for devices that should keep working for
+a very long time. The die stores no program and no data: code and data live
+in an external SPI memory, preferably F-RAM, are checked by hardware at
+every start and can always be rewritten over the Sechs
+I\textsuperscript{2}C interface. Nothing on the die wears out by storing
+data, and nothing can lock the device out of its own update path.
+
+The CPU, Nudel, is a RISC-V core (RV32EC + Zicsr) of our own that processes
+data a digit at a time. It is slow but small, and fast enough for
+controllers, BASIC and Sechs I/O. A minimal Sechs module (boot window,
+core registers, HALT/RUN/RESET, programming mode) is built into hardware,
+so it works before, without and despite the firmware; the rest of Sechs
+is up to the firmware. With no memory at all, a master can load programs
+into SRAM and use the chip as an I\textsuperscript{2}C coprocessor.
+
+Angst Zufall, the open ring-oscillator TRNG, is on the same die with its
+own reset and its health tests, so every chip can show its own entropy.
+
+The design (RTL, test benches, gateware and this document) is published
+under the LDOL and is built with open tools from RTL to GDS.
+\end{multicols}
+
+\begin{center}
+\includegraphics[width=\linewidth]{block-diagram.pdf}\\[1mm]
+\small\textbf{Figure 1.} Block diagram.
+\end{center}
+
+\textbf{Status of this document.} Preliminary. Revision \docrev\ describes
+the design as implemented in RTL, which passes its tests in simulation,
+running Machdyne BASIC among them. No silicon exists yet; register
+addresses and bit positions may still change before the first silicon.
+\emph{TBD} marks values that depend on silicon.
+
+\tableofcontents
+
+% =====================================================================
+\newpage
+\section{Pin configuration and functions}
+
+\begin{center}
+\einfallqfn\\[2mm]
+\small\textbf{Figure 2.} Pin configuration, top view (provisional).
+\end{center}
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}c l l X@{}}
+\toprule
+\textbf{Pin} & \textbf{Name} & \textbf{Type} & \textbf{Description} \\
+\midrule
+1 & \sig{A} & I/O (OD) & Sechs A: I\textsuperscript{2}C SCL of the Sechs slave. Driven only by the hardware slave, only low (clock stretching). No internal pull. \\
+2 & \sig{B} & I/O (OD) & Sechs B: I\textsuperscript{2}C SDA of the Sechs slave. Driven only by the hardware slave, only low. No internal pull. \\
+3 & \sig{C} & I/O & GPIO, UART RX, I\textsuperscript{2}C master SCL, PWM. High impedance until the boot window has ended and firmware enables it. Optional pull-up or pull-down. \\
+4 & \sig{D} & I/O & GPIO, UART TX, I\textsuperscript{2}C master SDA, PWM. As \sig{C}. \\
+5 & \sig{GND} & Power & Ground. Connect the exposed pad (EP) to ground as well. \\
+6 & \sig{VDD} & Power & 3.3\,V supply. \\
+7 & \sig{MCS} & Out & SPI memory chip select, active low. High (inactive) from reset. \\
+8 & \sig{MSCK} & Out & SPI memory clock (mode 0). \\
+9 & \sig{MOSI} & Out & SPI memory data out. \\
+10 & \sig{MISO} & In & SPI memory data in. \\
+11 & \sig{RESETN} & In & Reset, active low, Schmitt trigger. Connect an RC to \sig{VDD} (Section~\ref{sec:reset}). \\
+12 & \sig{CLK} & In & Optional external clock. Leave unconnected or tie to \sig{GND} when not used. \\
+EP & \sig{GND} & Power & Exposed pad, ground. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+Pins 1--6 are the six Sechs contacts in Sechs order (A, B, C, D, GND,
+3V3), so a Sechs module can route them straight to its connector.
+
+% =====================================================================
+\section{Specifications}
+
+\subsection{Absolute maximum ratings}
+\begin{center}\small
+\begin{tabular}{@{}lccc@{}}
+\toprule
+\textbf{Parameter} & \textbf{Min} & \textbf{Max} & \textbf{Unit} \\
+\midrule
+Supply voltage \sig{VDD} & \TBD & \TBD & V \\
+Input voltage, any pin & $-0.3$ & $V_{DD}+0.3$ (target) & V \\
+Storage temperature & \TBD & \TBD & \textdegree C \\
+ESD, human body model & \multicolumn{2}{c}{target $\geq 2000$} & V \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection{Recommended operating conditions}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}l X c c c l@{}}
+\toprule
+\textbf{Symbol} & \textbf{Parameter} & \textbf{Min} & \textbf{Typ} & \textbf{Max} & \textbf{Unit} \\
+\midrule
+$V_{DD}$ & Supply voltage & \TBD & 3.3 & \TBD & V \\
+$f_{CLK}$ & System clock (internal oscillator after trim, or \sig{CLK}) & 16.8 & 24 & 33.5 & MHz \\
+$f_{SCL}$ & Sechs I\textsuperscript{2}C clock & -- & 100 & 400 & kHz \\
+$T_A$ & Ambient temperature & \TBD & 25 & \TBD & \textdegree C \\
+\bottomrule
+\end{tabularx}
+\end{center}
+The clock range keeps the Sechs boot window, $2^{24}$ clocks, between 500
+and 1000\,ms (Section~\ref{sec:boot}).
+
+\subsection{Characteristics}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}l X c c c l@{}}
+\toprule
+\textbf{Symbol} & \textbf{Parameter} & \textbf{Min} & \textbf{Typ} & \textbf{Max} & \textbf{Unit} \\
+\midrule
+$f_{RO}$ & Internal oscillator, trimmed & \TBD & 24 & \TBD & MHz \\
+& Internal oscillator drift over $V_{DD}$ and $T_A$ & -- & \TBD & -- & \% \\
+$t_{BOOT}$ & Boot window, $2^{24}/f_{CLK}$ (design) & 500 & 699 & 1000 & ms \\
+$f_{MSCK}$ & SPI memory clock, $f_{CLK}/2$ (design) & -- & 12 & 16.8 & MHz \\
+$f_{CPU}$ & CPU clock, $f_{CLK}/2^{\mathtt{CPUDIV}}$ (design) & 0.13 & 24 & 33.5 & MHz \\
+CPI & Cycles per instruction, SRAM, W\,=\,1 (measured in simulation) & -- & 44 & -- & CPU clocks \\
+$I_{DD}$ & Supply current, running & \TBD & \TBD & \TBD & mA \\
+$I_{DD,WFI}$ & Supply current in WFI & \TBD & \TBD & \TBD & mA \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+% =====================================================================
+\section{Overview}
+
+\subsection{Address map}
+\label{sec:map}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}l l X@{}}
+\toprule
+\textbf{Address} & \textbf{Size} & \textbf{Contents} \\
+\midrule
+\texttt{0x0000\_0000} & 2\,KB & SRAM. \texttt{0x0780}--\texttt{0x07FF}: Sechs program registers 0x80--0xFF (Section~\ref{sec:progregs}). \\
+\texttt{0x2000\_0000} & 16\,MB & SPI memory, execute in place; memory offset = address $-$ \texttt{0x2000\_0000} (Section~\ref{sec:spimem}). \\
+\texttt{0x3000\_0000} & 128\,KB & Reserved: Rasterfall configuration memory, mapped (Section~\ref{sec:rasterfall}) \\
+\texttt{0x4000\_0000} & 256\,B & \reg{SYS}: identification, reset, interrupts, clock, boot status \\
+\texttt{0x4000\_0100} & 256\,B & \reg{SECHS}: Sechs slave, firmware side \\
+\texttt{0x4000\_0200} & 256\,B & \reg{TIMER}: \reg{mtime}, \reg{mtimecmp}, \reg{msip}, tick rate \\
+\texttt{0x4000\_0300} & 256\,B & \reg{WDT}: watchdog \\
+\texttt{0x4000\_0400} & 256\,B & \reg{SPI}: SPI memory control, write protection, raw access \\
+\texttt{0x4000\_0500} & 256\,B & \reg{CRC}: CRC engine \\
+\texttt{0x4000\_0600} & 256\,B & \reg{GPIO}: C/D pin functions, levels, pin-change interrupts \\
+\texttt{0x4000\_0700} & 256\,B & \reg{UART} \\
+\texttt{0x4000\_0800} & 256\,B & \reg{PWM} \\
+\texttt{0x4000\_0900} & 256\,B & \reg{I2CM}: I\textsuperscript{2}C master \\
+\texttt{0x4000\_0A00} & 256\,B & \reg{ZUFALL}: Angst Zufall \\
+\texttt{0x4000\_0B00} & 256\,B & \reg{EFUSE}: optional eFuse block (bus error when not fitted) \\
+\texttt{0x4000\_0C00} & 256\,B & \reg{RASTERFALL}: configuration interface of an Angst Rasterfall fabric (bus error when not fitted) \\
+\texttt{0x5000\_0000} & 16\,MB & Reserved: bus to user logic in a Rasterfall fabric \\
+\bottomrule
+\end{tabularx}
+\end{center}
+Every other address is a bus error: an access fault for loads and stores,
+an instruction access fault for fetches. SRAM and SPI memory take byte,
+halfword and word accesses. Peripheral registers are 32 bits wide and take
+word accesses only; narrower accesses are bus errors. Unused bits read 0;
+write 0 to them.
+
+\subsection{CPU}
+Nudel implements RV32E with the C and Zicsr extensions in machine mode
+(full description: \texttt{doc/nudel.md}). Summary:
+\begin{itemize}[leftmargin=*]
+  \item 16 registers; encodings naming x16--x31 are illegal instructions.
+  \item CSRs: \reg{mstatus} (MIE, MPIE), \reg{misa}, \reg{mie},
+        \reg{mtvec} (direct mode), \reg{mscratch}, \reg{mepc},
+        \reg{mcause}, \reg{mtval} (reads 0), \reg{mip}, and the ID CSRs
+        (read 0). No counters; other CSRs are illegal.
+  \item Exceptions: instruction access fault, illegal instruction,
+        breakpoint, misaligned load/store (always trap), load/store access
+        fault, ECALL.
+  \item Interrupts: machine external (from \reg{SYS}), software
+        (\reg{msip}) and timer (\reg{mtimecmp}), one level.
+  \item WFI stops instruction execution until an enabled interrupt is
+        pending.
+  \item Datapath width $W$ is a build option (1, 2, 4, 8 or 16 bits).
+        Silicon revision A: $W$ \TBD; \reg{SYS.REV} reports it.
+\end{itemize}
+
+Measured in simulation with zero-wait-state memory (GCC \texttt{-Os}
+program): 43.6 clocks per instruction at $W\,{=}\,1$, 25.4 at 2, 16.3 at 4,
+11.7 at 8, 9.5 at 16. Execution from SPI memory adds the fetch time not
+hidden by the prefetch (Section~\ref{sec:xip}).
+
+\subsection{Clock}
+\label{sec:clock}
+The system clock comes from an internal ring oscillator with a 6-bit trim
+(\reg{SYS.CLK.TRIM}). At reset the trim is loaded from the configuration
+block in SPI memory (Section~\ref{sec:image}); without a valid block it is
+the midpoint. Programming tools measure the oscillator against a reference
+and store the trim and a tick calibration (Section~\ref{sec:timer}).
+
+Firmware may switch to an external clock on \sig{CLK} (\reg{SYS.CLK.SEL}).
+The switch is glitch-free and happens only while a clock is detected on
+\sig{CLK}; if that clock stops, the chip returns to the oscillator and sets
+\reg{SYS.CLK.LOST}. The oscillator keeps running.
+
+\textbf{CPU clock divider.} \reg{SYS.CLK.CPUDIV} = $n$ lets the CPU
+advance only every $2^n$ clocks ($n$ = 0--7: full speed to 1/128). It is
+a clock enable for the CPU and its instruction fetches only: the
+peripherals, the Sechs slave, the timer and Zufall keep the full clock, so
+baud rates, PWM and timekeeping do not change. It lowers power and,
+with code in F-RAM, the read rate of the memory (Section~\ref{sec:fram}).
+While the CPU is held (boot window, HALT, programming mode) it runs
+undivided for the loader.
+
+The Sechs I\textsuperscript{2}C slave needs no accurate clock. UART timing
+follows the oscillator by autobaud (Section~\ref{sec:uart}).
+
+\subsection{Reset}
+\label{sec:reset}
+Reset sources, all reported in \reg{SYS.RSTCAUSE}:
+\begin{itemize}[leftmargin=*]
+  \item \sig{RESETN} low. Recommended: 10\,k$\Omega$ to \sig{VDD} and
+        100\,nF to \sig{GND} (about 1\,ms).
+  \item Internal power-on detection: a 32-bit signature register that does
+        not hold its magic value after power-up resets the chip. This
+        backs up the RC, but cannot detect brown-out.
+  \item Watchdog (Section~\ref{sec:wdt}).
+  \item Sechs CONTROL RESET, from a master (Section~\ref{sec:control}).
+  \item Software reset (\reg{SYS.SWRESET}).
+\end{itemize}
+Every reset restarts the chip with a new boot window, with one
+exception: \textbf{Angst Zufall is reset only by \sig{RESETN} and power-on},
+so no other part of the chip can hold or disturb the noise source.
+
+\subsection{Sleeping}
+\label{sec:sleep}
+Sleeping is one load. Firmware chooses the events that may end the sleep
+(\reg{SYS.WAKE}) and a time limit (\reg{SYS.TIMEOUT}, in timer ticks), then
+reads \reg{SYS.SLEEP}:
+\begin{center}\small
+\verb|why = SYS->SLEEP;   /* sleeps until an event or the timeout */|
+\end{center}
+No interrupt handler, no \reg{mtimecmp} arithmetic, no WFI. The read
+returns at once if a chosen event is already pending (clear events after
+handling them), otherwise when one arrives or the time is up, and the
+result says which. While asleep the CPU is stopped: no instruction
+fetches, the SPI memory is deselected, the CPU clock is gated.
+Peripherals, the timer, the Sechs slave and Zufall keep running, and a
+master's HALT or PROGRAM ends the sleep. WFI with interrupts remains
+available.
+
+\textbf{Every wait should be a sleep}: lower power and, with code in F-RAM,
+no reads while waiting (Section~\ref{sec:fram}). The C header
+\texttt{einfall.h} in the repository wraps it as \texttt{sleep\_ticks(n)}
+and \texttt{wait\_event(mask, ticks)}; Machdyne BASIC uses it for WAIT,
+SLEEP and waiting for input.
+
+\subsection{Interrupts}
+\label{sec:irq}
+Peripheral interrupts are collected in \reg{SYS.IRQ\_PEND}; the CPU's
+machine external interrupt is pending while any bit of
+\reg{IRQ\_PEND \& IRQ\_EN} is 1. A source is pending only while it is enabled in
+its own peripheral: \reg{GPIO.IEDGE}, \reg{UART.CTRL} bits 1--2,
+\reg{ZUFALL.CTRL} bit 2; \reg{SYS.WAKE} uses the same pending bits.
+
+\begin{center}\small
+\begin{tabular}{@{}c l l@{}}
+\toprule
+\textbf{Bit} & \textbf{Source} & \textbf{Cleared by} \\
+\midrule
+0 & \reg{SECHS} event & clearing the event in \reg{SECHS.EVENT} \\
+1 & \reg{GPIO} pin change & \reg{GPIO.IFLAG} \\
+2 & \reg{UART} & reading data / filling the transmitter \\
+3 & \reg{I2CM} command done & \reg{I2CM.STAT} \\
+4 & \reg{WDT} warning (half timeout) & kicking the watchdog \\
+5 & \reg{ZUFALL} word ready & reading \reg{ZUFALL.DATA} \\
+6 & \reg{SPI} write error & \reg{SPI.STAT} \\
+7 & \reg{RASTERFALL} (when fitted, else 0) & see Section~\ref{sec:rasterfall} \\
+\bottomrule
+\end{tabular}
+\end{center}
+The timer interrupt comes from \reg{mtimecmp}, the software interrupt from
+\reg{msip}.
+
+% =====================================================================
+\section{Boot chain}
+\label{sec:boot}
+
+Einfall has no boot ROM. Start-up is split in three layers, each of which
+can be replaced without touching the one below:
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}l l X@{}}
+\toprule
+\textbf{Layer} & \textbf{Where} & \textbf{Does} \\
+\midrule
+Hardware & on the die & configuration, boot window, image check, minimal Sechs module, programming mode (Sections~\ref{sec:sechs}, \ref{sec:loader}). Works with blank, corrupt or missing memory. \\
+Bootloader (optional) & SPI memory & more ways to program: UART and I\textsuperscript{2}C updates, application check (Section~\ref{sec:bootloader}). Without it, the memory holds only user code. \\
+Application & SPI memory & the product: e.g.\ Machdyne BASIC with the full Sechs layer (console, files, INFO) \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection{Hardware start-up}
+\begin{enumerate}[leftmargin=*]
+  \item \textbf{Reset.} All signal pins are high impedance; the CPU is
+        held. \sig{MCS} is high.
+  \item \textbf{Configuration.} The SPI memory is probed for the image
+        header with 2-, 3- and 1-byte addresses (Section~\ref{sec:spimem});
+        the configuration block sets the Sechs address and the oscillator
+        trim. This takes less than 1\,ms. Until then the slave answers at
+        the default address 0x0C.
+  \item \textbf{Boot window} of $2^{24}$ clocks (500--1000\,ms). The Sechs
+        slave answers; any addressed transaction restarts the window.
+        \sig{C} and \sig{D} stay high impedance; the UART receiver listens
+        on \sig{C} for a Sechs console wake and measures its bit rate. In
+        parallel, hardware computes the CRC-32 of the image.
+  \item \textbf{After the window}, in this order:
+    \begin{itemize}[leftmargin=*]
+      \item HALT received: the CPU stays held (STATUS halted) until RUN,
+            RESET or PROGRAM.
+      \item PROGRAM received: programming mode (Section~\ref{sec:loader}).
+      \item Image valid: the CPU starts at the image entry address. The
+            image is the bootloader, or the application itself.
+      \item Header found but CRC wrong, or entry outside the image: the CPU
+            stays held, \reg{FAULT} = 4 (storage check failed).
+      \item No header (blank, erased or missing memory): the CPU stays held,
+            the chip idles as a minimal Sechs module and can be programmed
+            over I\textsuperscript{2}C (Section~\ref{sec:sramonly}).
+    \end{itemize}
+\end{enumerate}
+The firmware finds the result in \reg{SYS.BOOT} and must claim \sig{C}/\sig{D}
+itself; the hardware never drives them.
+
+\subsection{Bootloaders}
+\label{sec:bootloader}
+The SPI memory can hold nothing but user code: the hardware checks and
+starts whatever image is there, and the hardware loader can always
+reprogram it. A product that wants more ways to be programmed can put a
+bootloader in front of its application. It is ordinary firmware: the image
+the hardware checks and starts, below \reg{SPI.PROTECT} so the application
+cannot overwrite it. It can check an application image in the same header
+format (magic, length, entry, CRC-32) before starting it, accept updates
+over UART on \sig{C}/\sig{D} (autobaud needs no calibration) or over Sechs
+I\textsuperscript{2}C through the registers served by firmware
+(Section~\ref{sec:fwregs}), and keep a new Sechs address in the
+configuration block. If the bootloader itself is damaged, the hardware
+still recovers the chip over I\textsuperscript{2}C (programming mode).
+
+\subsection{SRAM-only operation (I\textsuperscript{2}C coprocessor)}
+\label{sec:sramonly}
+Einfall also works with no external memory at all, as a programmable
+coprocessor on an I\textsuperscript{2}C bus:
+\begin{enumerate}[leftmargin=*]
+  \item Without memory the CPU stays held and the chip answers as a minimal
+        Sechs module at 0x0C.
+  \item The master sends CONTROL PROGRAM, writes the program into SRAM
+        (LADR, LDATA), sets the PC (LSLOT 31, REGWR) and sends GO.
+  \item Master and program exchange data through the program registers
+        0x80--0xFF, which are SRAM bytes the hardware slave reads and
+        writes directly (Section~\ref{sec:progregs}). The program needs no
+        I\textsuperscript{2}C code: it can sleep in WFI and wake on the
+        register-write event, compute, and write its results back.
+\end{enumerate}
+Limits: code and data share 2\,KB less the 128-byte register window; the
+oscillator runs untrimmed (use \sig{CLK} for timing); the program is lost
+at power-off and is reloaded by the master. Angst Zufall is available to
+the program, so the chip can also serve post-processed random numbers.
+\emph{Open:} giving several memory-less chips on one bus different
+addresses, since they all start at 0x0C and receive the same writes.
+
+% =====================================================================
+\section{Sechs interface: a minimal Sechs module in hardware}
+\label{sec:sechs}
+
+The I\textsuperscript{2}C slave on \sig{A}/\sig{B} is hardware. On its own
+it is a minimal Sechs module (Sechs Draft~0.5): a master can find it, read
+its signature and status, halt, run and reset it, and program it, whatever
+the firmware does and whether or not there is any. Everything else that
+Sechs defines (console, files, INFO text, label, broadcasts) is left to
+firmware, which receives those registers through the hardware
+(Section~\ref{sec:fwregs}). The Sechs specification describes the protocol;
+this section lists only what the hardware does.
+
+The slave supports 100 and 400\,kHz and clock stretching, drives
+\sig{A}/\sig{B} only low and has no pull-ups.
+
+\subsection{Registers handled by hardware}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}l l X@{}}
+\toprule
+\textbf{Reg.} & \textbf{Name} & \textbf{Hardware} \\
+\midrule
+0x00--0x02 & SIG0, SIG1, VER & `S', `6', 0x05 (Sechs Draft 0.5) \\
+0x03 & CAPS & bit 7 (programming mode) = 1; bits 4:0 from firmware (\reg{SECHS.CAPS}); bits 6, 5 = 0 \\
+0x04 & STATUS & boot window, halted, running, fault from hardware; console, networked, degraded from firmware \\
+0x05 & OK & derived from STATUS and FAULT; bit 4 from firmware \\
+0x06 & FAULT & 4 after a failed image check; otherwise from firmware \\
+0x07 & CONTROL & HALT, RUN, RESET, PROGRAM; IDENTIFY is passed to firmware (Section~\ref{sec:control}) \\
+0x08 & ADDR & changes the address after the STOP (Section~\ref{sec:addr}) \\
+0x09--0x7F & -- & served by firmware when it enables them; otherwise INFO (0x09) gives a built-in text, all others read 0 and ignore writes \\
+0x80--0xFF & program & SRAM \texttt{0x0780}--\texttt{0x07FF} (Section~\ref{sec:progregs}); loader registers in programming mode \\
+\bottomrule
+\end{tabularx}
+\end{center}
+The built-in INFO text is \verb|fw=none\nmod=Angst Einfall\n| followed by
+a zero byte.
+
+\subsection{Address}
+\label{sec:addr}
+The address comes from the configuration block in SPI memory (0x08--0x77);
+without a valid block it is \textbf{0x0C}. A master changes it with Sechs
+ADDR (new address, then its complement): the new address takes effect
+after the STOP and \reg{SECHS.EVENT.ADDR} tells the firmware, which makes
+it persistent by writing it to the configuration block. Without firmware
+the change lasts until power-off. The loader can write the configuration
+block directly.
+
+\subsection{CONTROL}
+\label{sec:control}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}c l X@{}}
+\toprule
+\textbf{Value} & \textbf{Command} & \textbf{Effect} \\
+\midrule
+0x01 & HALT & Holds the CPU at the next instruction boundary (STATUS halted). The watchdog pauses. In the boot window: the program does not start. With \reg{SECHS.CTRL.SOFTCTL} and the CPU running: \reg{SECHS.EVENT.HALT} for the firmware instead; if the firmware does not clear it within $2^{18}$ clocks, the CPU is held. \\
+0x02 & RUN & Leaves HALT or programming mode: restarts the CPU at the image entry address if the image is valid (with all peripherals reset, as after a reset but without a boot window); otherwise no effect. With \reg{SOFTCTL} and the CPU running: \reg{SECHS.EVENT.RUN} for the firmware instead. \\
+0x03 & RESET & Resets the chip except Angst Zufall; new boot window. \\
+0x05 & IDENTIFY & Sets \reg{SECHS.EVENT.IDENT} for the firmware. \\
+0x06 & PROGRAM & Holds the CPU and enters programming mode (Section~\ref{sec:loader}). \\
+\bottomrule
+\end{tabularx}
+\end{center}
+Other values are ignored. HALT, RUN, RESET and PROGRAM work at any time,
+whatever the firmware does, so a module on a bus can always be halted.
+Firmware with a program of its own (Machdyne BASIC) sets \reg{SOFTCTL}:
+then HALT stops that program while the CPU keeps serving the bus and the
+consoles, as Sechs describes, and the hardware still holds the CPU if the
+firmware does not respond.
+
+\subsection{Program registers in SRAM}
+\label{sec:progregs}
+Sechs registers 0x80--0xFF belong to the running program. On Einfall they
+are the SRAM bytes \texttt{0x0780}--\texttt{0x07FF}, read and written by the
+slave directly, without the CPU: a master can set or read them at any time,
+before RUN, while the program runs and while it sleeps. Machdyne BASIC's
+\texttt{REG 0}--\texttt{REG 15} are registers 0x80--0x8F. After a write
+transaction to them the slave sets \reg{SECHS.EVENT.REGW} and records the
+lowest and highest register written in \reg{SECHS.WRANGE}. Firmware must
+keep its stack and data out of this range.
+
+\subsection{Registers served by firmware}
+\label{sec:fwregs}
+When \reg{SECHS.CTRL.FWREGS} is 1, every access to registers 0x09--0x7F is
+handed to the firmware one byte at a time, so firmware implements INFO,
+the console (CIN, COUT, CDATA), LABEL, a bootloader's update registers and
+anything later Sechs revisions add. For each byte the slave stretches
+\sig{A} (SCL) and sets \reg{SECHS.EVENT.XFER}; \reg{SECHS.XREG} holds the
+register, the direction and whether this is the first byte of the
+transaction. The firmware answers by writing \reg{SECHS.XACK}: the byte to
+send (for a read) and whether the register pointer stays (port registers)
+or advances; this releases the clock. If the firmware does not answer
+within $2^{18}$ clocks (about 11\,ms), the slave releases the clock by
+itself (reading 0) and sets \reg{SECHS.EVENT.TIMEOUT}, so a stuck firmware
+never holds the bus.
+
+\subsection{Registers (firmware side)}
+Base \texttt{0x4000\_0100}.
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}l l c l X@{}}
+\reghead
+0x00 & \reg{CAPS} & R/W & 0 & bits 4:0 of Sechs CAPS \\
+0x04 & \reg{STATUS} & R/W & 0 & bit 1 halted, bit 2 running (used with \reg{SOFTCTL}), bit 3 console active, bit 4 networked, bit 6 degraded \\
+0x08 & \reg{FAULT} & R/W & 0 & Sechs FAULT code shown while no hardware fault is present \\
+0x0C & \reg{OKFW} & R/W & 0 & bit 4 of Sechs OK \\
+0x10 & \reg{CTRL} & R/W & 0 & bit 0 FWREGS: registers 0x09--0x7F served by firmware; bit 1 SOFTCTL: HALT and RUN to the firmware while the CPU runs (Section~\ref{sec:control}) \\
+0x14 & \reg{EVENT} & R/W1C & 0 & bit 0 REGW, 1 XFER (byte waiting), 2 ADDR (store the address), 3 IDENT, 4 TIMEOUT, 5 STOP (end of any transaction to this module), 6 HALT, 7 RUN (\reg{SOFTCTL}). Any enabled bit raises the \reg{SECHS} interrupt. \\
+0x18 & \reg{IEN} & R/W & 0 & interrupt enables, bits as \reg{EVENT} \\
+0x1C & \reg{WRANGE} & R & 0 & bits 7:0 lowest, 15:8 highest program register written since \reg{EVENT.REGW} was cleared \\
+0x20 & \reg{XREG} & R & 0 & bits 7:0 register, bit 8 read (1) or write (0), bit 9 first byte of the transaction, bits 23:16 the byte written (for a write) \\
+0x24 & \reg{XACK} & W & -- & bits 7:0 byte to send (for a read), bit 8 keep the register pointer (port register); writing releases the clock \\
+0x28 & \reg{ADDR} & R/W & -- & the slave's current address; writes take effect at once \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+% =====================================================================
+\section{Programming mode (hardware loader)}
+\label{sec:loader}
+
+Sechs defines an optional programming mode (CONTROL PROGRAM, CAPS bit 7)
+and leaves its contents to the module. On Einfall it is the hardware loader:
+CONTROL PROGRAM holds the CPU and replaces the program registers with the
+loader registers below. The loader is a bus master: it reaches SRAM, SPI
+memory and all peripherals through the same address map as the CPU. It
+also controls the CPU through its debug port, and passes bytes straight to
+the SPI memory. Write protection does not apply in programming mode.
+CONTROL RUN or RESET, or the loader's GO, leaves it. This is the recovery
+path of last resort: it needs nothing from the SPI memory.
+
+\subsection{Loader registers (Sechs 0x80--0x8F, programming mode)}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}l l c X@{}}
+\toprule
+\textbf{Reg.} & \textbf{Name} & \textbf{Acc.} & \textbf{Description} \\
+\midrule
+0x80 & LCMD & W & command (below) \\
+0x81 & LSTAT & R & bit 0 busy, 1 bus error (sticky), 2 CPU halted, 3 SPI selected, 4 image valid, 5 SPI memory found, bits 7:6 SPI address bytes (1--3) \\
+0x82--0x85 & LADR & R/W & 32-bit bus address, little-endian; advances with each LDATA access \\
+0x86 & LDATA & R/W, port & memory at LADR: one byte per access, or one word per 4 bytes (little-endian) in word mode \\
+0x87 & LSPI & R/W, port & SPI pass-through: a written byte is sent; a read sends 0x00 and returns the byte received \\
+0x88--0x8B & LREG & R/W & 32-bit value for register commands, little-endian \\
+0x8C & LSLOT & R/W & register: 0--15 x0--x15, 16 \reg{mscratch}, 17 \reg{mepc}, 18 \reg{mtvec}, 31 PC \\
+0x8D & LMODE & R/W & bit 0 word mode (LDATA in 32-bit accesses, needed for peripheral registers) \\
+0x8E, 0x8F & -- & R & reserved, read 0 \\
+0x90--0xFF & -- & R & read 0 \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}c l X@{}}
+\toprule
+\textbf{LCMD} & \textbf{Command} & \textbf{Effect} \\
+\midrule
+0x01 & REGRD & LREG $\leftarrow$ register LSLOT \\
+0x02 & REGWR & register LSLOT $\leftarrow$ LREG (PC: bit 0 is cleared) \\
+0x03 & STEP & executes one instruction (or enters a trap) and holds again \\
+0x04 & GO & leaves programming mode and lets the CPU run from its current PC (after REGWR of the PC: run code loaded into SRAM) \\
+0x05 & SELECT & \sig{MCS} low (start of an SPI pass-through command) \\
+0x06 & DESELECT & \sig{MCS} high \\
+0x07 & CHECK & repeats the image check (after programming); result in LSTAT bit 4 \\
+0x08 & CLEAR & clears the bus-error flag \\
+0x09 & UNLOCK & lifts the firmware write protection until the next reset (for firmware self-update) \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection{Typical sequences}
+\textbf{Program an F-RAM or EEPROM:} PROGRAM; SELECT, LSPI \texttt{06}
+(WREN), DESELECT; SELECT, LSPI \texttt{02} + address + data, DESELECT (per
+page for EEPROM, then poll the status register with \texttt{05} until bit 0
+is clear); repeat; CHECK; RUN. Flash additionally needs sector erase
+(\texttt{20}). Programming tools such as \texttt{sechsctl} do all of this.
+
+\textbf{Run code from SRAM:} PROGRAM; LADR = 0; LDATA $\times n$ (the
+code); LSLOT = 31, LREG = entry, REGWR; GO.
+
+\textbf{Debug:} HALT is not needed: PROGRAM holds the CPU wherever it is.
+REGRD of the PC and registers; STEP; REGRD again; GO continues.
+
+% =====================================================================
+\section{SPI memory}
+\label{sec:spimem}
+
+\subsection{Supported memories}
+Einfall works with any SPI memory that has the standard read command
+\texttt{0x03} in SPI mode 0: F-RAM (recommended, for example the 64-Kbit
+MB85RS64), EEPROM (25xx series) and NOR flash. The address width is found at boot by reading the image header with
+2-, 3- and 1-byte addresses: a wrong width shifts the data, so the magic
+only matches with the right one. 4-Kbit EEPROMs (9th address bit in the
+command) work with images up to 256 bytes. \sig{MCS} needs no external
+pull-up: it is driven high from reset.
+
+For a life of decades, use F-RAM: more than 200 years of data retention at
+35\,\textdegree C or less, and $10^{12}$ or more read/write cycles per byte
+on typical parts; prefer $10^{13}$ or more when code runs from it, since
+reads count too (Section~\ref{sec:fram}). EEPROM endures about $10^6$
+writes per byte but does not wear by reading; flash is for development and
+cheap uses.
+
+\subsection{Image format}
+\label{sec:image}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}l l X@{}}
+\toprule
+\textbf{Offset} & \textbf{Field} & \textbf{Content} \\
+\midrule
+0x00 & MAGIC & \texttt{4C 53 41 45} (``LSAE'') \\
+0x04 & LENGTH & image body length in bytes, little-endian; the body starts at 0x20 \\
+0x08 & ENTRY & entry address, e.g.\ \texttt{0x2000\_0020} (must lie in the body, or in SRAM) \\
+0x0C & CRC & CRC-32 (IEEE 802.3, as \reg{CRC} mode 0) of the body \\
+0x10 & ADDR, $\overline{\textrm{ADDR}}$ & Sechs address and its complement; used only if both match and the address is 0x08--0x77 \\
+0x12 & TRIM, $\overline{\textrm{TRIM}}$ & oscillator trim (bits 5:0) and its complement \\
+0x14--0x1F & -- & for firmware (e.g.\ tick calibration); not checked \\
+0x20 & body & code and constants \\
+\bottomrule
+\end{tabularx}
+\end{center}
+The configuration fields (0x10--0x1F) are outside the CRC so they can be
+changed without rewriting the image. Memory beyond the body is free for
+data, e.g.\ the BASIC file system.
+
+\subsection{Execute in place}
+\label{sec:xip}
+Instruction fetches and loads in \texttt{0x2000\_0000}--\texttt{0x20FF\_FFFF}
+read the SPI memory. The controller keeps a read command open while
+accesses are sequential and prefetches the next 32 bits, no more. A jump
+starts a new command: 8 command bits plus 8--24 address bits plus data, at
+$f_{CLK}/2$. When the CPU enters WFI the read command is ended, so a
+sleeping CPU reads nothing. \reg{SPI.RDCNT} counts the bytes read, so the
+read rate of a firmware can be measured.
+
+\subsection{F-RAM read endurance}
+\label{sec:fram}
+Executing from F-RAM is a core use of Einfall, and it has a limit that must
+be designed for: \textbf{F-RAM reads are destructive}. Each read is
+followed by an internal rewrite, and reads count against the endurance like
+writes: $10^{12}$ cycles per byte for the MB85RS64, $10^{13}$ for newer
+parts such as the MB85RS64VY, $10^{14}$ for Infineon's serial F-RAMs (check
+the part's datasheet). What wears is the code that runs most often: a short
+loop rereads the same few bytes on every pass.
+
+Worst case: the CPU spins in a 3-instruction loop (about 10 bytes, one jump)
+at $W\,{=}\,1$ and $f_{CLK} = 24$\,MHz. One pass takes about
+$132\cdot d + 148$ clocks, where $d$ is the CPU clock divider
+(Section~\ref{sec:clock}): about 85,700 reads of each byte per second at
+$d = 1$. Life of the hottest bytes (estimates):
+\begin{center}\small
+\begin{tabular}{@{}l r r r r@{}}
+\toprule
+\textbf{Endurance} & \textbf{d\,=\,1} & \textbf{d\,=\,8} & \textbf{d\,=\,32} & \textbf{d\,=\,128} \\
+\midrule
+$10^{12}$ & 4.5 months & 1.6 years & 5.8 years & 22 years \\
+$10^{13}$ & 3.7 years & 16 years & 58 years & 225 years \\
+$10^{14}$ & 37 years & 160 years & 580 years & 2,250 years \\
+\bottomrule
+\end{tabular}
+\end{center}
+These figures assume the CPU never rests. They scale with the share of
+time the CPU is awake: a CPU that sleeps 99\,\% of the time lasts 100
+times longer. Rules for firmware that runs from F-RAM:
+\begin{enumerate}[leftmargin=*]
+  \item \textbf{Never busy-wait: sleep} with one read of \reg{SYS.SLEEP}
+        (Section~\ref{sec:sleep}), waking on the timer or any peripheral
+        event. A light timer that wakes once a second for a thousand
+        instructions reads each byte about once per second: no practical
+        limit.
+  \item \textbf{Divide the CPU clock} (\reg{SYS.CLK.CPUDIV}) to the speed
+        the application needs. Peripherals keep the full clock.
+  \item \textbf{Run hot loops from SRAM} where they must spin: short
+        polling loops, frequent interrupt handlers.
+  \item \textbf{Choose F-RAM with high endurance} ($10^{13}$ or more).
+        Code in EEPROM or flash does not wear by reading, but those
+        memories are poor for frequently written data.
+  \item Measure: \reg{SPI.RDCNT} over a known time gives the read rate.
+\end{enumerate}
+
+\subsection{Writes and write protection}
+A store to the SPI region writes the memory: the controller sends WREN
+(\texttt{06}), WRITE (\texttt{02}), address and data, and before the next
+access polls the status register (\texttt{05}) until the write is complete.
+This works for F-RAM and EEPROM (a word store never crosses an EEPROM page
+when aligned), not for flash, which needs erase; for flash use raw access.
+
+Stores below \reg{SPI.PROTECT} are refused (store access fault, and
+\reg{SPI.STAT.WERR}), except to the configuration block (0x10--0x1F),
+which firmware may update, e.g.\ to keep a new Sechs address. At boot \reg{PROTECT} is set to the end of the image
+(0x20 + LENGTH, rounded up to 256 bytes); firmware may raise it but not
+lower it. The loader's UNLOCK sets it to 0 until the next reset. Raw SPI
+access from firmware is possible only while unlocked, and code that uses it
+must run from SRAM (XIP pauses).
+
+\subsection{Registers}
+Base \texttt{0x4000\_0400}.
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}l l c l X@{}}
+\reghead
+0x00 & \reg{STAT} & R/W1C & -- & bit 0 busy, bit 1 WERR (refused or failed write), bit 2 unlocked, bits 5:4 address bytes \\
+0x04 & \reg{PROTECT} & R/W & image end & protection boundary (memory offset); writes can only raise it \\
+0x08 & \reg{RAWCTL} & R/W & 0 & bit 0 select (\sig{MCS} low), bit 1 raw mode; only while unlocked \\
+0x0C & \reg{RAWDATA} & R/W & -- & write: send a byte; read: byte received by the last transfer \\
+0x10 & \reg{RDCNT} & R/W & 0 & bytes read from the SPI memory (instruction fetches and loads), wraps; write to set \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+% =====================================================================
+\section{Peripherals}
+
+\subsection{SYS}
+Base \texttt{0x4000\_0000}.
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}l l c l X@{}}
+\reghead
+0x00 & \reg{ID} & R & \texttt{0x4C534145} & ``LSAE'' \\
+0x04 & \reg{REV} & R & -- & bits 7:0 revision (0 gateware, 1 = A), bits 15:8 CPU datapath width $W$, bit 16 eFuse fitted, bit 17 Rasterfall fitted \\
+0x08 & \reg{RSTCAUSE} & R/W1C & -- & bit 0 \sig{RESETN}, 1 internal power-on, 2 watchdog, 3 Sechs RESET, 4 software, 5 Sechs RUN restart \\
+0x0C & \reg{SWRESET} & W & -- & writing \texttt{0x52535421} resets the chip (except Zufall) \\
+0x10 & \reg{IRQ\_PEND} & R & 0 & pending peripheral interrupts (Section~\ref{sec:irq}) \\
+0x14 & \reg{IRQ\_EN} & R/W & 0 & enables \\
+0x18 & \reg{CLK} & R/W & -- & bits 5:0 TRIM, bit 8 SEL (1 = \sig{CLK}), bit 9 EXT (clock present on \sig{CLK}), bit 10 LOST (W1C), bits 14:12 CPUDIV (CPU clock = $f_{CLK}/2^{n}$; reset 0) \\
+0x1C & \reg{BOOT} & R & -- & bit 0 memory found, 1 configuration valid, 2 image valid, 3 header but bad image, 4 console wake seen on \sig{C}, 5 started from SRAM by the loader; bits 9:8 address bytes \\
+0x20 & \reg{WAKE} & R/W & 0 & events that end a sleep: bits 7:0 as \reg{IRQ\_PEND}, bit 8 timer (\reg{mtime} $\geq$ \reg{mtimecmp}) \\
+0x24 & \reg{TIMEOUT} & R/W & 0 & longest sleep in timer ticks; 0 = no limit \\
+0x28 & \reg{SLEEP} & R & -- & reading sleeps (Section~\ref{sec:sleep}); returns what ended the sleep: bits 7:0 pending sources $\wedge$ \reg{WAKE}, bit 8 timer, bit 16 timeout, bit 17 a master halted or programs the chip \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection{Timer}
+\label{sec:timer}
+Base \texttt{0x4000\_0200}. The RISC-V machine timer. \reg{mtime} counts
+ticks; a 32-bit phase accumulator adds \reg{TICKINC} every clock and
+\reg{mtime} advances on each overflow, so the tick rate is
+$f_{CLK}\cdot\reg{TICKINC}/2^{32}$. The reset value gives 1\,MHz at the
+nominal 24\,MHz; firmware sets the calibrated value from the
+configuration block. With the calibrated tick, timekeeping is limited only
+by the oscillator's drift.
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}l l c l X@{}}
+\reghead
+0x00 & \reg{MTIME} & R/W & 0 & bits 31:0 \\
+0x04 & \reg{MTIMEH} & R/W & 0 & bits 63:32 \\
+0x08 & \reg{MTIMECMP} & R/W & \texttt{0xFFFFFFFF} & bits 31:0; timer interrupt while $\reg{mtime} \geq \reg{mtimecmp}$ \\
+0x0C & \reg{MTIMECMPH} & R/W & \texttt{0xFFFFFFFF} & bits 63:32 \\
+0x10 & \reg{MSIP} & R/W & 0 & bit 0: software interrupt \\
+0x14 & \reg{TICKINC} & R/W & \texttt{0x0AAAAAAB} & tick increment \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection{Watchdog}
+\label{sec:wdt}
+Base \texttt{0x4000\_0300}. Enabled from reset with a timeout of $2^{26}$
+clocks (about 2.8\,s at 24\,MHz). It pauses while the CPU is held (boot
+window, HALT, programming mode). At half the timeout it raises its
+interrupt; at the timeout it resets the chip.
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}l l c l X@{}}
+\reghead
+0x00 & \reg{KICK} & W & -- & writing \texttt{0x4B49434B} (``KICK'') restarts the count \\
+0x04 & \reg{CFG} & R/W & \texttt{0x0D} & bit 0 enable, bits 4:1 $n$: timeout $2^{20+n}$ clocks, bit 7 LOCK. Writes need \texttt{0x5744} in bits 31:16 and are ignored once LOCK is set (until reset) \\
+0x08 & \reg{COUNT} & R & 0 & clocks since the last kick, divided by $2^{16}$ \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection{CRC engine}
+Base \texttt{0x4000\_0500}. CRC-32 (IEEE 802.3: reflected, polynomial
+\texttt{0x04C11DB7}, initial and final value \texttt{0xFFFFFFFF}) or
+CRC-16/CCITT (polynomial \texttt{0x1021}, initial \texttt{0xFFFF}, not
+reflected). One bit per clock: a byte takes 8 clocks, shorter than any CPU
+access.
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}l l c l X@{}}
+\reghead
+0x00 & \reg{CTRL} & R/W & 0 & bit 0 mode (0 CRC-32, 1 CRC-16/CCITT); writing restarts the CRC \\
+0x04 & \reg{DATA8} & W & -- & one byte (bits 7:0) \\
+0x08 & \reg{DATA32} & W & -- & four bytes, least significant first \\
+0x0C & \reg{VALUE} & R & -- & current CRC, final value applied \\
+\bottomrule
+\end{tabularx}
+\end{center}
+The boot check uses the same engine; the CRC-32 of the ASCII string
+``123456789'' is \texttt{0xCBF43926}.
+
+\subsection{GPIO and pin functions}
+Base \texttt{0x4000\_0600}. \sig{C} and \sig{D} are high impedance after
+reset and stay so until firmware sets a function; the hardware never drives
+them during the boot window.
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}l l c l X@{}}
+\reghead
+0x00 & \reg{FUNC} & R/W & 0 & bits 2:0 function of \sig{C}, bits 6:4 of \sig{D} (below) \\
+0x04 & \reg{PULL} & R/W & 0 & bits 1:0 \sig{C}, 3:2 \sig{D}: 0 none, 1 pull-up, 2 pull-down \\
+0x08 & \reg{OUT} & R/W & 0 & bit 0 \sig{C}, bit 1 \sig{D}: output level \\
+0x0C & \reg{IN} & R & -- & pin levels (synchronized) \\
+0x10 & \reg{IEDGE} & R/W & 0 & bits 1:0 \sig{C}, 3:2 \sig{D}: interrupt on 1 rising, 2 falling, 3 both edges \\
+0x14 & \reg{IFLAG} & R/W1C & 0 & bit 0 \sig{C}, bit 1 \sig{D}: edge seen \\
+\bottomrule
+\end{tabularx}
+\end{center}
+\begin{center}\small
+\begin{tabular}{@{}c l l@{}}
+\toprule
+\textbf{FUNC} & \textbf{\sig{C}} & \textbf{\sig{D}} \\
+\midrule
+0 & off (high impedance) & off \\
+1 & input & input \\
+2 & output, push-pull & output, push-pull \\
+3 & output, open drain & output, open drain \\
+4 & UART RX & UART TX \\
+5 & I\textsuperscript{2}C master SCL (open drain) & I\textsuperscript{2}C master SDA (open drain) \\
+6 & PWM channel C & PWM channel D \\
+\bottomrule
+\end{tabular}
+\end{center}
+\reg{IN} reads the pins in every function, including UART and
+I\textsuperscript{2}C.
+
+\subsection{UART}
+\label{sec:uart}
+Base \texttt{0x4000\_0700}. 8 data bits, no parity, 1 stop bit; 8-byte
+receive FIFO, 1-byte transmit holding register.
+
+\textbf{Autobaud.} The ring oscillator drifts, so the UART measures the bit
+time instead of relying on the clock. With \reg{CTRL.AUTO} set (the reset
+value), the receiver times the start bit of every character whose first
+data bit is 1: then the start bit is exactly one bit long. Sechs's console
+wake (CR, 0x0D) and every other odd-valued character qualify. The measured
+value replaces \reg{BAUD} when it is within $\pm$12\,\% of it, or always
+for the first character after reset (the wake). Transmit uses the same
+rate. During the boot window the receiver runs on \sig{C} without driving
+anything and reports a wake in \reg{SYS.BOOT}; characters received in the
+boot window are not stored. The first character after reset is not
+sampled before its start bit has ended, so the wake works at any rate.
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}l l c l X@{}}
+\reghead
+0x00 & \reg{DATA} & R/W & -- & read: next received byte; write: byte to send \\
+0x04 & \reg{STAT} & R/W1C & -- & bits 3:0 bytes in the receive FIFO, bit 4 transmitter busy, 5 transmit holding register empty, 6 overrun, 7 framing error, 8 rate measured \\
+0x08 & \reg{BAUD} & R/W & \texttt{0xD05} & bit time in clocks, bits 19:4 integer, 3:0 sixteenths (\texttt{0xD05} = 208.3 clocks = 115200\,Bd at 24\,MHz) \\
+0x0C & \reg{CTRL} & R/W & \texttt{0x01} & bit 0 AUTO, bit 1 receive interrupt, bit 2 transmit-empty interrupt \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection{PWM}
+Base \texttt{0x4000\_0800}. Two channels (\sig{C}, \sig{D}) with a common
+period of 1024 steps, as Machdyne BASIC's \texttt{PWM}: duty 0 is always
+low, 1024 always high. The step length is \reg{DIV}+1 clocks; 1\,kHz at
+24\,MHz needs \reg{DIV} = 22.
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}l l c l X@{}}
+\reghead
+0x00 & \reg{DIV} & R/W & 22 & clocks per step minus 1 (16 bits) \\
+0x04 & \reg{DUTYC} & R/W & 0 & duty of channel C, 0--1024 \\
+0x08 & \reg{DUTYD} & R/W & 0 & duty of channel D, 0--1024 \\
+\bottomrule
+\end{tabularx}
+\end{center}
+A new duty value takes effect at the start of the next period.
+
+\subsection{I\textsuperscript{2}C master}
+Base \texttt{0x4000\_0900}. Byte-level master on \sig{C} (SCL) and
+\sig{D} (SDA), open drain; waits while a slave stretches the clock;
+detects arbitration loss. External pull-ups are required (the internal
+pulls are too weak for I\textsuperscript{2}C).
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}l l c l X@{}}
+\reghead
+0x00 & \reg{DIV} & R/W & 119 & SCL half period in clocks minus 1 (16 bits) \\
+0x04 & \reg{CMD} & W & -- & bit 0 START (or repeated START), 1 WRITE \reg{DATA}, 2 READ into \reg{DATA}, 3 STOP, 4 ACK after READ (0 = NACK); executed in this order \\
+0x08 & \reg{DATA} & R/W & -- & byte to write / byte read \\
+0x0C & \reg{STAT} & R/W1C & 0 & bit 0 busy, 1 done (W1C), 2 NACK received, 3 arbitration lost (W1C), 4 bus busy \\
+\bottomrule
+\end{tabularx}
+\end{center}
+\reg{DIV} and \reg{DATA} cannot be written while a command runs. Each bit
+spends a half period with SCL low, SDA changing in its middle, then a half
+period with SCL high, counted from when SCL is actually high.
+SCL frequency is $f_{CLK}/(2\,(\reg{DIV}+1))$, plus any stretching:
+\reg{DIV} = 119 gives 100\,kHz at 24\,MHz.
+
+\subsection{Angst Zufall}
+Base \texttt{0x4000\_0A00}. The Zufall TRNG as described in its own
+datasheet, with its I\textsuperscript{2}C slave replaced by this register
+interface. Its registers appear at word offsets 0x00--0x10; register map,
+health tests, alarms, CLEAR and LOW mode are unchanged. Zufall runs on the
+system clock (set \reg{CONFIG.FWIN} = 1 for 10.5--42\,MHz before CLEAR)
+and is reset only by \sig{RESETN} and power-on.
+
+Released bits are collected, least significant first, into a 32-bit word.
+Bits are collected only while Zufall's \sig{FAULT} is low, unless
+\reg{CTRL.RAW} is set (for LOW-mode jitter measurements: then every raw
+sample is collected and must not be used as random data).
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}l l c l X@{}}
+\reghead
+0x00 & \reg{ID} & R & \texttt{0x41} & Zufall ID \\
+0x04 & \reg{VERSION} & R & -- & Zufall VERSION \\
+0x08 & \reg{STATUS} & R & -- & Zufall STATUS (0xC1 in normal operation) \\
+0x0C & \reg{COMMAND} & W & -- & Zufall COMMAND (0x01 CLEAR) \\
+0x10 & \reg{CONFIG} & R/W & 0 & Zufall CONFIG (FWIN, DIV, LOW) \\
+0x20 & \reg{DATA} & R & -- & 32 collected bits; reading empties the word \\
+0x24 & \reg{STAT} & R/W1C & 0 & bits 5:0 bits collected (0--32), bit 6 word ready, bit 7 \sig{FAULT}, bit 8 overrun (bits lost while the word was full) \\
+0x28 & \reg{CTRL} & R/W & 0 & bit 0 collect, bit 1 RAW, bit 2 interrupt on word ready \\
+\bottomrule
+\end{tabularx}
+\end{center}
+The bits are raw: apply an extractor sized to the assessed min-entropy,
+as the Zufall datasheet describes. Because the chip has its own oscillator
+and logic next to the noise source, \textbf{the entropy assessment must be
+repeated on Einfall silicon}; results from the stand-alone Zufall do not
+carry over.
+
+\subsection{eFuse (optional)}
+Base \texttt{0x4000\_0B00}. If the eFuse block is fitted
+(\reg{SYS.REV} bit 16), it offers a small one-time-programmable area that
+firmware can read and write, e.g.\ for a serial number or a key. It is
+separate from the rest of the design: nothing in the chip depends on its
+contents. Size, programming conditions and registers: \TBD.
+
+\subsection{Angst Rasterfall (when fitted)}
+\label{sec:rasterfall}
+Angst Rasterfall is the open FPGA fabric of the Angst family. On a chip
+that combines it with Einfall (\reg{SYS.REV} bit 17), Einfall loads,
+reads back and checks the fabric's configuration, and firmware can reach
+user logic in the fabric:
+\begin{itemize}[leftmargin=*]
+  \item \reg{RASTERFALL} at \texttt{0x4000\_0C00}: the configuration
+        interface (configuration words, readback, control, status).
+  \item \texttt{0x3000\_0000}: the configuration memory mapped as words, for
+        copying a configuration directly from the SPI memory.
+  \item \texttt{0x5000\_0000}: a bus to user logic in the fabric.
+  \item Interrupt bit 7 (\reg{IRQ\_PEND}, \reg{WAKE}).
+\end{itemize}
+Registers and timing are specified in the Rasterfall datasheet. On Einfall
+alone these addresses are bus errors and bit 7 reads 0.
+
+% =====================================================================
+\section{Application information}
+
+\begin{center}
+\begin{tikzpicture}[font=\footnotesize, >=Stealth]
+  \draw[thick] (0,0) rectangle (3,4.2);
+  \node[font=\small\bfseries] at (1.5,4.5) {Einfall};
+  \foreach \n/\y in {A/3.7, B/3.2, C/2.7, D/2.2} {
+    \draw (-1.2,\y) -- (0,\y); \node[anchor=west] at (0.05,\y) {\n};
+    \fill (-1.2,\y) circle (0.05); \node[anchor=east] at (-1.25,\y) {Sechs \n};
+  }
+  \node[anchor=west] at (0.05,1.6) {RESETN};
+  \draw (-1.2,1.6) -- (0,1.6); \fill (-1.2,1.6) circle (0.05);
+  \node[anchor=east] at (-1.25,1.6) {RC: 10\,k to 3V3, 100\,n to GND};
+  \node[anchor=west] at (0.05,0.9) {VDD};
+  \node[anchor=west] at (0.05,0.4) {GND, EP};
+  \draw (-1.2,0.9) -- (0,0.9); \node[anchor=east] at (-1.25,0.9) {3V3, 100\,n + 1\,\textmu F};
+  \draw (-1.2,0.4) -- (0,0.4); \node[anchor=east] at (-1.25,0.4) {GND};
+  \foreach \n/\y in {MCS/3.5, MSCK/2.9, MOSI/2.3, MISO/1.7} {
+    \node[anchor=east] at (2.95,\y) {\n}; \draw (3,\y) -- (4.5,\y);
+  }
+  \draw[thick] (4.5,1.3) rectangle (6.7,3.9);
+  \node[align=center] at (5.6,2.6) {SPI F-RAM\\e.g.\ 64\,Kbit\\(CS, SCK,\\SI, SO;\\WP, HOLD\\to 3V3)};
+  \node[anchor=east, font=\scriptsize] at (2.95,0.9) {CLK: open};
+\end{tikzpicture}\\[1mm]
+\small\textbf{Figure 3.} Sechs module: Einfall with an SPI F-RAM.
+\end{center}
+
+\begin{itemize}[leftmargin=*]
+  \item Decouple \sig{VDD} with 100\,nF close to the pin plus 1\,\textmu F.
+  \item No pull-ups on \sig{A}/\sig{B} on a Sechs module: the bus master
+        provides them.
+  \item Tie \sig{WP} and \sig{HOLD} of the SPI memory high; protection is
+        done by Einfall.
+  \item Place the SPI memory close; at 12\,MHz no termination is needed.
+  \item Code in F-RAM: follow the rules in Section~\ref{sec:fram} (WFI,
+        CPU clock divider, F-RAM with $10^{13}$ or more cycles).
+  \item There is no brown-out detector. F-RAM writes complete in one bus
+        cycle, so a power loss cannot leave a half-written EEPROM page; with
+        EEPROM, firmware must use a power-loss-safe file system.
+  \item For accurate timekeeping, calibrate the oscillator at programming
+        time and use the calibrated tick, or feed \sig{CLK} from a crystal
+        oscillator.
+\end{itemize}
+
+\subsection{Service life}
+The chip has no part that wears with use or storage: no flash, no EEPROM,
+no battery. What limits the life of a device built with it are the external
+memory (choose F-RAM), the passive parts, solder joints and operating
+temperature. With code in F-RAM, reads wear it too: design the firmware
+by Section~\ref{sec:fram}. The image check at every start means that a
+decayed memory is detected and reported rather than executed.
+
+% =====================================================================
+\section{Package information (provisional)}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}l l l X@{}}
+\toprule
+\textbf{Package} & \textbf{Body} & \textbf{Pitch} & \textbf{Outline} \\
+\midrule
+QFN-12 & 3\,$\times$\,3\,mm & 0.5\,mm & JEDEC MO-220 (variant \TBD); exposed pad to GND \\
+\bottomrule
+\end{tabularx}
+\end{center}
+KiCad symbol: \texttt{kicad/angst\_einfall.kicad\_sym} (LS-AE10AQ; exposed
+pad as pin 13).
+
+\subsection*{Ordering information (provisional)}
+\begin{center}\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+\textbf{Part number} & \textbf{Package} & \textbf{Status} \\
+\midrule
+LS-AE10AQ & QFN-12, revision A & in design \\
+LS-AE10-45F & gateware for ECP5 LFE5U-45F (Part II) & in design \\
+\bottomrule
+\end{tabular}
+\end{center}
+All part numbers are preliminary. They read LS-AE\,\emph{model}\,\emph{revision}\,\emph{package}:
+AE stands for Angst Einfall, model 10 is the device described here, the
+revision letter matches \reg{SYS.REV} (A\,=\,1), Q = QFN-12.
+
+% =====================================================================
+\newpage
+\part*{Part II --- ECP5 gateware}
+\addcontentsline{toc}{part}{Part II --- ECP5 gateware}
+\section{Overview}
+Before silicon, Einfall runs as gateware on a Lattice ECP5, built from the
+same RTL with the open toolchain (Yosys, nextpnr, Project Trellis). The
+first target is the Machdyne Mozart ML1 (LFE5U-45F), where it uses about
+14\,\% of the logic. Differences from the silicon:
+\begin{itemize}[leftmargin=*]
+  \item Clock: the board's 48\,MHz oscillator divided by 2 (24\,MHz); no
+        trim (\reg{SYS.CLK.TRIM} has no effect).
+  \item SRAM and the CPU register file in block RAM.
+  \item SPI memory: an SPI F-RAM emulated in block RAM (32\,KB, 2-byte
+        addresses), preloaded with an image when the bitstream is built.
+        It behaves like an F-RAM (WREN, WRITE, RDSR) but loses its
+        contents at power-off.
+  \item Without Zufall (its ring oscillators need a placement of their own
+        on the ECP5) and without eFuse; \reg{ZUFALL} is a bus error.
+\end{itemize}
+
+\section{Pinout on the Mozart ML1 (preliminary)}
+The two ML1 module revisions differ (\texttt{make ml1 ML1\_REV=v1} or
+\texttt{v2}):
+\begin{center}\small
+\begin{tabular}{@{}l l l l@{}}
+\toprule
+\textbf{Einfall} & \textbf{v1} & \textbf{v2} & \textbf{Board signal} \\
+\midrule
+\sig{A} (SCL) & -- & L3 & microSD socket SCK (open drain, pull-up) \\
+\sig{B} (SDA) & -- & M1 & microSD socket MOSI (open drain, pull-up) \\
+\sig{C} & A2 & C4 & UART RX, from the carrier's USB serial bridge \\
+\sig{D} & B3 & B4 & UART TX, to the carrier's USB serial bridge \\
+\sig{CLK} & A7 & A7 & 48\,MHz from the carrier (divided by 2) \\
+-- & M8 & M8 & SYS\_RST\_N: released (open drain) \\
+-- & -- & P1 & LED: on while the SPI memory is selected \\
+\bottomrule
+\end{tabular}
+\end{center}
+\sig{C} and \sig{D} give the UART console (e.g.\ Machdyne BASIC) over the
+board's USB serial port; on this board \sig{C} is an input only and
+\sig{D} an output only. On v2 the Sechs bus is reached through a microSD
+breakout; v1 has no Sechs pins. \sig{RESETN} is a power-on reset. The LED shows SPI memory
+activity, and goes dark while Einfall sleeps.
+
+% =====================================================================
+\section*{Revision history}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}l l X@{}}
+\toprule
+\textbf{Rev.} & \textbf{Date} & \textbf{Changes} \\
+\midrule
+0.7 & December 2026 & First public draft. Address space and interrupt bit reserved for an Angst Rasterfall fabric. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\vfill
+\noindent\begin{minipage}{\linewidth}
+\footnotesize
+\textbf{Disclaimer.} This is a draft specification for a device in design.
+Nothing in it is guaranteed; register addresses, bit positions and values
+may change until the matching RTL is tested.
+
+\textbf{Copyright and licence.} \textcopyright\ 2026 Lone Dynamics
+Corporation. All rights reserved. Lone Semiconductor (lonesemi.com) is a
+division of Lone Dynamics Corporation. The Einfall RTL, test benches,
+gateware and this document are released under the Lone Dynamics Open
+License (LDOL):
+
+\smallskip
+\begin{minipage}{\linewidth}\scriptsize
+Redistribution and use in source, binary or physical forms, with or without
+modification, is permitted provided that the following condition is met:
+redistributions of source code must retain the above copyright notice, this
+list of conditions and the following disclaimer.
+THIS HARDWARE, SOFTWARE, DATA AND/OR DOCUMENTATION (``THE ASSETS'') IS
+PROVIDED ``AS IS'' WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED,
+INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY
+ARISING FROM, OUT OF OR IN CONNECTION WITH THE ASSETS OR THE USE OR OTHER
+DEALINGS IN THE ASSETS. USE AT YOUR OWN RISK.
+\end{minipage}
+\end{minipage}
+
+\end{document}

@@ -1,0 +1,141 @@
+% Copyright (c) 2026 Lone Dynamics Corporation. All rights reserved.
+% Angst is released under the LDOL; see LICENSE.md.
+%
+% Angst Einfall -- block diagram (draft). Build from einfall/:
+%   make diagram   (-> doc/block-diagram.pdf, doc/block-diagram.png)
+
+\documentclass[border=4mm]{standalone}
+\usepackage[T1]{fontenc}
+\usepackage[scaled]{helvet}
+\renewcommand{\familydefault}{\sfdefault}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta, calc}
+
+\definecolor{lsgrey}{gray}{0.35}
+\definecolor{lsfill}{gray}{0.93}
+
+% \blk{name}{x1}{y1}{x2}{y2}{title}{details}
+\newcommand{\blk}[7]{%
+  \draw[line width=0.6pt, fill=white] (#2,#3) rectangle (#4,#5);
+  \coordinate (#1-sw) at (#2,#3); \coordinate (#1-ne) at (#4,#5);
+  \coordinate (#1-n) at ({(#2+#4)/2},#5); \coordinate (#1-s) at ({(#2+#4)/2},#3);
+  \coordinate (#1-w) at (#2,{(#3+#5)/2}); \coordinate (#1-e) at (#4,{(#3+#5)/2});
+  \node[align=center, inner sep=0pt, font=\scriptsize, text=lsgrey] at ({(#2+#4)/2},{(#3+#5)/2})
+    {\textcolor{black}{\small\bfseries #6}\\[1pt]#7};}
+% optional block: dashed
+\newcommand{\optblk}[7]{%
+  \draw[line width=0.6pt, dashed, fill=white] (#2,#3) rectangle (#4,#5);
+  \coordinate (#1-n) at ({(#2+#4)/2},#5);
+  \node[align=center, inner sep=0pt, font=\scriptsize, text=lsgrey] at ({(#2+#4)/2},{(#3+#5)/2})
+    {\textcolor{black}{\small\bfseries #6}\\[1pt]#7};}
+% pin: \pin{x}{y}{label}{anchor of label}
+\newcommand{\pinbox}[3]{%
+  \fill (#1,#2) +(-1.1,-1.1) rectangle +(1.1,1.1);
+  \node[font=\scriptsize\bfseries, #3] at (#1,#2) {};}
+
+\begin{document}
+\begin{tikzpicture}[x=1mm, y=1mm, >={Stealth[length=1.6mm]}]
+
+% ------------------------------------------------------------ chip outline
+\draw[line width=1.4pt, fill=lsfill, rounded corners=1.5mm] (0,0) rectangle (160,108);
+\node[anchor=north west, font=\large\bfseries] at (3,106) {Angst Einfall};
+\node[anchor=north east, font=\scriptsize, text=lsgrey, align=right] at (157,106)
+  {microcontroller \textperiodcentered\ draft \textperiodcentered\ preliminary name\\GF180MCU, single 3.3\,V supply};
+
+% ------------------------------------------------------------ left column
+\blk{tgt}{6}{78}{46}{94}{Sechs I\textsuperscript{2}C slave}{minimal Sechs module\\core registers, chip ID}
+\blk{ldr}{6}{58}{46}{73}{Hardware loader}{halt, step, registers\\SRAM read/write, SPI pass-through}
+\blk{boot}{6}{39}{46}{53}{Boot}{boot window ($\geq$\,500\,ms)\\image header + CRC check}
+\blk{clk}{6}{21}{46}{34}{Clock}{ring oscillator, trim\\calibrated at programming}
+\blk{rst}{6}{4}{46}{16}{Reset}{RESETN + RC\\signature reset}
+
+% ------------------------------------------------------------ CPU, SRAM, XIP, Zufall
+\blk{cpu}{56}{78}{98}{94}{Nudel CPU}{RV32EC + Zicsr, digit-serial\\interrupts, WFI, debug}
+\blk{xip}{108}{78}{150}{94}{SPI memory controller}{execute in place, prefetch\\write protection}
+\blk{ram}{64}{58}{98}{72}{SRAM 2\,KB}{4 $\times$ 512 $\times$ 8}
+\draw[line width=1.2pt, fill=white] (116,58) rectangle (150,72);
+\node[align=center, inner sep=0pt, font=\scriptsize, text=lsgrey] at (133,65)
+  {\textcolor{black}{\small\bfseries Angst Zufall}\\[1pt]TRNG, own reset\\health tests, LOW mode};
+
+% ------------------------------------------------------------ system bus
+\fill[black] (52,49) rectangle (152,51.5);
+\node[anchor=north west, font=\scriptsize\bfseries] at (100,48.6) {};
+
+% ------------------------------------------------------------ peripherals
+\blk{tmr}{56}{27}{78}{41}{Timer}{mtime / mtimecmp\\calibrated tick}
+\blk{wdt}{81}{27}{103}{41}{Watchdog}{always on}
+\blk{crc}{106}{27}{128}{41}{CRC engine}{boot check,\\firmware}
+\optblk{fuse}{131}{27}{153}{41}{eFuse}{optional\\ID or key}
+\blk{uart}{56}{10}{78}{24}{UART}{autobaud}
+\blk{pwm}{81}{10}{103}{24}{PWM}{0--1023 duty}
+\blk{i2cm}{106}{10}{128}{24}{I\textsuperscript{2}C master}{local bus}
+\blk{gpio}{131}{10}{153}{24}{GPIO}{pull-up/-down\\open drain}
+% pin mux for C/D
+\draw[line width=0.6pt, fill=white] (56,3) rectangle (153,7);
+\node[font=\scriptsize\bfseries] at (104.5,5) {C/D pin function select};
+\foreach \x in {67,92,117,142} \draw[line width=0.5pt] (\x,10) -- (\x,7);
+
+% ------------------------------------------------------------ bus connections
+\draw[line width=0.8pt, <->] (60,78) -- (60,51.5);
+\draw[line width=0.8pt, <->] (112,78) -- (112,51.5);
+\draw[line width=0.8pt, <->] (ram-s) -- (ram-s |- 0,51.5);
+\draw[line width=0.8pt, <->] (133,58) -- (133,51.5);
+\node[anchor=south, font=\scriptsize\bfseries] at (86.5,51.8) {};
+\node[anchor=south west, font=\scriptsize\bfseries, fill=lsfill, inner sep=0.5pt] at (64,52) {system bus};
+\foreach \x in {67,92,117,142} \draw[line width=0.8pt, <->] (\x,41) -- (\x,49);
+
+% ------------------------------------------------------------ control paths
+\draw[line width=0.6pt, <->] (tgt-s) -- (ldr-n);
+\draw[line width=0.6pt, ->] (boot-n) -- node[right, font=\tiny] {release} (ldr-s);
+% loader -> memory controller (SPI pass-through; boot image check)
+\draw[line width=0.6pt, ->] (46,71) -- (48,71) -- (48,98) -| (129,94);
+\node[font=\tiny, anchor=south, fill=lsfill, inner sep=0.5pt] at (90,98) {SPI pass-through, image check};
+% loader -> CPU control
+\draw[line width=0.6pt, ->] (46,67) -- (51,67) |- (56,86);
+\node[font=\tiny, anchor=south, align=center] at (53.5,86.3) {};
+\node[font=\tiny, rotate=90, anchor=south] at (51,76) {halt, step, release};
+% loader as bus master
+\draw[line width=0.6pt, <->] (46,61) -- (54,61) -- (54,51.5);
+\node[font=\tiny, anchor=north] at (50,60.6) {bus};
+% clock and reset distribution
+\draw[line width=0.6pt, ->, dashed] (46,27.5) -- (52,27.5);
+\node[font=\tiny, anchor=west, align=left, text=lsgrey] at (52.5,27.5) {};
+\draw[line width=0.6pt, ->, dashed] (46,10) -- (52,10);
+\node[font=\tiny, anchor=south, text=lsgrey] at (49,28) {clock};
+\node[font=\tiny, anchor=south, text=lsgrey] at (49,10.5) {reset};
+\node[font=\tiny, anchor=north, text=lsgrey, align=center] at (49,7) {};
+
+% ------------------------------------------------------------ pins, left
+\foreach \y/\l in {90/A (SCL), 82/B (SDA)} {
+  \draw[line width=0.8pt] (-6,\y) -- (6,\y);
+  \fill (-6,\y) circle (1.1);
+  \node[anchor=east, font=\scriptsize\bfseries] at (-8,\y) {\l};}
+\draw[line width=0.8pt] (-6,27.5) -- (6,27.5); \fill (-6,27.5) circle (1.1);
+\node[anchor=east, font=\scriptsize\bfseries, align=right] at (-8,27.5) {CLK\\[-1pt]\textcolor{lsgrey}{\tiny\mdseries optional ext.}};
+\draw[line width=0.8pt] (-6,10) -- (6,10); \fill (-6,10) circle (1.1);
+\node[anchor=east, font=\scriptsize\bfseries] at (-8,10) {RESETN};
+
+% ------------------------------------------------------------ pins, bottom (C, D)
+\foreach \x/\l in {92/C, 117/D} {
+  \draw[line width=0.8pt] (\x,3) -- (\x,-6);
+  \fill (\x,-6) circle (1.1);
+  \node[anchor=north, font=\scriptsize\bfseries] at (\x,-8) {\l};}
+\node[anchor=north, font=\tiny, text=lsgrey] at (104.5,-12) {Sechs I/O: quiet during the boot window};
+
+% ------------------------------------------------------------ pins, right (SPI memory)
+\foreach \y/\l in {92/MCS, 88/MSCK, 84/MOSI, 80/MISO} {
+  \draw[line width=0.8pt] (150,\y) -- (166,\y);
+  \fill (166,\y) circle (1.1);
+  \node[anchor=south, font=\tiny\bfseries] at (161,\y) {\l};}
+% external memory
+\draw[line width=0.8pt, dashed, fill=white] (172,74) rectangle (204,98);
+\node[align=center, font=\scriptsize, text=lsgrey] at (188,86)
+  {\textcolor{black}{\small\bfseries External SPI}\\\textcolor{black}{\small\bfseries memory}\\[1pt]F-RAM, EEPROM\\or flash\\bootloader,\\firmware, data};
+\foreach \y in {92,88,84,80} \draw[line width=0.8pt] (166,\y) -- (172,\y);
+
+% ------------------------------------------------------------ legend / supply
+\node[anchor=north west, font=\tiny, text=lsgrey, align=left] at (0,-12)
+  {VDD 3.3\,V, GND \quad\textbullet\quad clock and reset go to all blocks \quad\textbullet\quad dashed outline: optional or external};
+
+\end{tikzpicture}
+\end{document}
