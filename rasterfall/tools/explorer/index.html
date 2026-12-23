@@ -251,6 +251,7 @@ function tileBits(t) {
 function srcLabel(t, nm) {
   if (nm === "c0") return "constant 0";
   if (nm === "c1") return "constant 1";
+  if (nm === "nc") return "not connected at this position (the wire does not exist here; tied 0)";
   if (nm.startsWith("gclk")) return "global " + nm.toUpperCase();
   const p = parse(nm); if (!p) return nm;
   let m = /^([sq])([NESW])(\d+)$/.exec(p.r);
@@ -317,7 +318,7 @@ function xbar(t) {
   const set = new Map();
   for (const m of t.m) for (const s of m[4]) set.set(s, F.nodes[s]);
   const group = nm => {
-    if (nm === "c0" || nm === "c1") return [9, nm];
+    if (nm === "c0" || nm === "c1" || nm === "nc") return [9, nm];
     if (nm.startsWith("gclk")) return [8, nm];
     const p = parse(nm), m = /^([sq])([NESW])(\d+)$/.exec(p.r);
     if (m) return [(m[1] === "s" ? 0 : 4) + "NESW".indexOf(FROM[m[2]]), m[3].padStart(2, "0")];
@@ -341,7 +342,7 @@ function xbar(t) {
     const y = top + r * rh;
     const cur = V === null ? -1 : Number((V >> BigInt(m[2])) & ((1n << BigInt(m[3])) - 1n));
     h += `<g class="row${st.mux === r ? " sel" : ""}" data-m="${r}"><rect class="hl" x="0" y="${y}" width="${W}" height="${rh}"/><text x="${left - 6}" y="${y + 8}" text-anchor="end">${esc(m[0].replace(/^imux_/, "").replace(/^sb_/, "→"))}</text>`;
-    m[4].forEach((s, sel) => { const nm = F.nodes[s]; if (nm === "c0") return; h += `<circle class="${cur === sel && cur > 0 ? "u" : ""}" cx="${left + ci.get(s) * cw + 4.5}" cy="${y + 4.5}" r="2"/>`; });
+    m[4].forEach((s, sel) => { const nm = F.nodes[s]; if (nm === "c0" || nm === "nc") return; h += `<circle class="${cur === sel && cur > 0 ? "u" : ""}" cx="${left + ci.get(s) * cw + 4.5}" cy="${y + 4.5}" r="2"/>`; });
     h += `</g>`;
   });
   svg.innerHTML = h;

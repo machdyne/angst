@@ -3,9 +3,21 @@
 # Angst is released under the LDOL; see LICENSE.md.
 #
 # rasterfall-gen: generate the fabric RTL for a geometry from arch.py.
-#   rasterfall_gen.py GEOMETRY OUTDIR
-# writes OUTDIR/rasterfall_core_GEOMETRY.v and rasterfall_fabric_GEOMETRY.v
+#   rasterfall_gen.py [--cells std|custom] GEOMETRY OUTDIR
+# writes
+#   OUTDIR/rasterfall_tiles_CELLS.v     one module per tile kind, each with
+#                                       its own configuration storage
+#   OUTDIR/rasterfall_core_GEOMETRY.v   the tile grid (tiles + wires)
+#   OUTDIR/rasterfall_fabric_GEOMETRY.v configuration port, CONTROL, ID
+#   OUTDIR/masks_GEOMETRY.hex           implemented bits of every word
+#
+# Cells: "std" stores configuration in standard-cell flip-flops/latches and
+# routes through standard-cell multiplexers; "custom" uses our own cells
+# (rows of configuration bit cells read through bit lines, transmission-gate
+# multiplexer), here as behavioural models (rtl/prims/rfc_models.v). Both
+# have the same ports, the same configuration bits and the same bitstream.
 
+import argparse
 import os
 import sys
 
@@ -22,119 +34,269 @@ def tile_order(a):
     return [a.tiles[k] for k in sorted(a.tiles)]
 
 
-def vname(n):
-    if n == A.C0:
-        return "1'b0"
-    if n == A.C1:
-        return "1'b1"
-    return n
+def nwords(t):
+    return max(1, (t.nbits + 31) // 32)
 
+
+def is_wire_rel(r):
+    return len(r) >= 3 and r[0] in "sq" and r[1] in "NESW"
+
+
+def tile_ports(t):
+    """Incoming wire ports and outgoing wire ports of a tile kind."""
+    ins, outs = [], []
+    for m in t.muxes:
+        for r in m.rel:
+            if (r.startswith("is") or r.startswith("iq")) and r not in ins:
+                ins.append(r)
+        if is_wire_rel(m.dst_rel):
+            outs.append(m.dst_rel)
+    return ins, outs
+
+
+def local_src(r):
+    if r == A.C0:
+        return "1'b0"
+    if r == A.C1:
+        return "1'b1"
+    if r in ("gclk0", "gclk1"):
+        return r
+    if r.startswith("is") or r.startswith("iq"):
+        return "in_" + r
+    return "n_" + r            # own output of the tile
+
+
+def local_dst(r):
+    return ("out_" + r) if is_wire_rel(r) else ("n_" + r)
+
+
+# ---------------------------------------------------------------- tiles
+
+def gen_tile(t, cells):
+    k = t.kind
+    nw = nwords(t)
+    nb = nw * 32
+    f = t.fieldmap()
+    ins, outs = tile_ports(t)
+    L = []
+    w = L.append
+
+    def fld(name):
+        fd = f[name]
+        return "cfg[%d]" % fd.bit if fd.width == 1 else "cfg[%d +: %d]" % (fd.bit, fd.width)
+
+    ports = ["\tinput wire cfg_clk", "\tinput wire cfg_we", "\tinput wire [3:0] cfg_wsel",
+             "\tinput wire [31:0] cfg_wdata", "\tinput wire [3:0] cfg_rsel", "\toutput wire [31:0] cfg_rdata",
+             "\tinput wire gsr", "\tinput wire enable"]
+    if k != "global":
+        ports += ["\tinput wire gclk0", "\tinput wire gclk1"]
+    ports += ["\tinput wire in_%s" % r for r in ins]
+    ports += ["\toutput wire out_%s" % r for r in outs]
+    if k == "logic":
+        ports += ["\tinput wire cin", "\toutput wire cout"]
+    elif k.startswith("io"):
+        ports += ["\tinput wire pad_in", "\toutput wire pad_out", "\toutput wire pad_oe",
+                  "\toutput wire pad_pu", "\toutput wire pad_st"]
+    elif k == "global":
+        ports += ["\tinput wire pad_g0", "\tinput wire pad_g1", "\tinput wire clk_int",
+                  "\toutput wire gclk0_out", "\toutput wire gclk1_out"]
+    elif k == "ram_lo":
+        ports += ["\tinput wire ramcfg", "\tinput wire ram_cfg_we", "\tinput wire [6:0] ram_cfg_addr",
+                  "\tinput wire [31:0] ram_cfg_wdata", "\toutput wire [31:0] ram_cfg_rdata",
+                  "\tinput wire [7:0] hi_di", "\tinput wire hi_en", "\toutput wire [3:0] do_hi"]
+    elif k == "ram_hi":
+        ports += ["\toutput wire [7:0] di_out", "\toutput wire en_out", "\tinput wire [3:0] do_in"]
+
+    mask = (1 << t.nbits) - 1
+    w("// ---- tile kind %s: %d configuration bits in %d words, %d multiplexers" %
+      (k, t.nbits, nw, len(t.muxes)))
+    w("module rf_tile_%s #(\n\tparameter BAKED = 0,\n\tparameter [%d:0] CFG = %d'd0\n) (\n%s\n);" %
+      (k, nb - 1, nb, ",\n".join(ports)))
+    w("\tlocalparam [%d:0] MASK = %d'h%X;" % (nb - 1, nb, mask))
+    w("\twire [%d:0] cfg;" % (nb - 1))
+    # configuration storage and readback
+    if cells == "std":
+        w("\treg [31:0] rd;")
+        w("\tgenerate if (BAKED) begin : g_baked")
+        w("\t\tassign cfg = CFG & MASK;")
+        w("\t\tassign cfg_rdata = 32'd0;")
+        w("\tend else begin : g_store")
+        for i in range(nw):
+            w("\t\treg [31:0] cw%d;" % i)
+            w("\t\talways @(posedge cfg_clk) if (cfg_we && cfg_wsel == 4'd%d) cw%d <= cfg_wdata;" % (i, i))
+        w("\t\tassign cfg = {%s} & MASK;" % ", ".join("cw%d" % i for i in reversed(range(nw))))
+        w("\t\talways @(*) begin\n\t\t\tcase (cfg_rsel)")
+        for i in range(nw):
+            w("\t\t\t4'd%d: rd = cfg[%d +: 32];" % (i, 32 * i))
+        w("\t\t\tdefault: rd = 32'd0;\n\t\t\tendcase\n\t\tend")
+        w("\t\tassign cfg_rdata = rd;")
+        w("\tend endgenerate")
+    else:
+        w("\tgenerate if (BAKED) begin : g_baked")
+        w("\t\tassign cfg = CFG & MASK;")
+        w("\t\tassign cfg_rdata = 32'd0;")
+        w("\tend else begin : g_store")
+        w("\t\twire [%d:0] wl, rl;     // word lines: write, read" % (nw - 1))
+        for i in range(nw):
+            w("\t\tassign wl[%d] = cfg_we && cfg_wsel == 4'd%d;" % (i, i))
+            w("\t\tassign rl[%d] = cfg_rsel == 4'd%d;" % (i, i))
+        w("\t\twire [%d:0] rbl;          // each row's contribution to the bit lines" % (nb - 1))
+        for i in range(nw):
+            m = (mask >> (32 * i)) & 0xFFFFFFFF
+            w("\t\trfc_cfgrow #(.MASK(32'h%08X)) row%d (.clk(cfg_clk), .wl(wl[%d]), .d(cfg_wdata), "
+              ".q(cfg[%d +: 32]), .rl(rl[%d]), .rbl(rbl[%d +: 32]));" % (m, i, i, 32 * i, i, 32 * i))
+        w("\t\tassign cfg_rdata = %s;" % " | ".join("rbl[%d +: 32]" % (32 * i) for i in range(nw)))
+        w("\tend endgenerate")
+    # local nodes
+    locs = set()
+    for m in t.muxes:
+        if not is_wire_rel(m.dst_rel):
+            locs.add(m.dst_rel)
+        for r in m.rel:
+            if local_src(r).startswith("n_"):
+                locs.add(r)
+    for r in getattr(t, "out_rel", []):
+        locs.add(r)
+    for r in sorted(locs):
+        w("\twire n_%s;" % r)
+    mux = "rf_mux" if cells == "std" else "rfc_mux"
+    for m in t.muxes:
+        srcs = ", ".join(local_src(r) for r in reversed(m.rel))
+        w("\t%s #(.N(%d), .SW(%d)) m_%s (.sel(cfg[%d +: %d]), .in({%s}), .out(%s));" %
+          (mux, len(m.rel), m.width, m.name, m.bit, m.width, srcs, local_dst(m.dst_rel)))
+    if k == "logic":
+        w("\twire tclk = (%s ? gclk1 : gclk0) ^ %s;" % (fld("clk_sel"), fld("clk_inv")))
+        w("\twire [%d:0] c;" % A.LCS)
+        w("\tassign c[0] = (%s == 2'd1) ? 1'b1 : (%s == 2'd2) ? cin : 1'b0;" % (fld("cin_sel"), fld("cin_sel")))
+        w("\tassign cout = c[%d];" % A.LCS)
+        for i in range(A.LCS):
+            w("\trf_lc lc%d (.cfg(cfg[%d +: 20]), .i({n_lc%d_i3, n_lc%d_i2, n_lc%d_i1, n_lc%d_i0}), .ci(c[%d]), "
+              ".clk(tclk), .ce(n_ce), .sr(n_sr), .gsr(gsr), .o(n_o%d), .co(c[%d]));" %
+              (i, f["lc%d_init" % i].bit, i, i, i, i, i, i, i + 1))
+    elif k.startswith("io"):
+        w("\tassign pad_out = n_o;")
+        w("\tassign pad_oe = n_oe & enable;")
+        w("\tassign pad_pu = %s & enable;" % fld("pullup"))
+        w("\tassign pad_st = %s;" % fld("schmitt"))
+        w("\tassign n_i = %s & pad_in;" % fld("ie"))
+    elif k == "global":
+        for i in (0, 1):
+            s = fld("gclk%d_src" % i)
+            w("\tassign gclk%d_out = (%s == 2'd1) ? pad_g%d : (%s == 2'd2) ? clk_int : 1'b0;" % (i, s, i, s))
+    elif k == "ram_lo":
+        w("\twire rclk = (%s ? gclk1 : gclk0) ^ %s;" % (fld("clk_sel"), fld("clk_inv")))
+        w("\twire [7:0] dout;")
+        w("\tassign {n_do3, n_do2, n_do1, n_do0} = dout[3:0];")
+        w("\tassign do_hi = dout[7:4];")
+        addr = ", ".join("n_addr%d" % i for i in range(8, -1, -1))
+        w("\trf_ram ram (.clk(ramcfg ? cfg_clk : rclk), .en(hi_en & enable), .we(n_we), .addr({%s}), "
+          ".di(hi_di), .dout(dout), .ramcfg(ramcfg), .cfg_we(ram_cfg_we), .cfg_addr(ram_cfg_addr), "
+          ".cfg_wdata(ram_cfg_wdata), .cfg_rdata(ram_cfg_rdata));" % addr)
+    elif k == "ram_hi":
+        w("\tassign di_out = {%s};" % ", ".join("n_di%d" % i for i in range(7, -1, -1)))
+        w("\tassign en_out = n_en;")
+        w("\tassign {n_do7, n_do6, n_do5, n_do4} = do_in;")
+    w("endmodule\n")
+    return "\n".join(L)
+
+
+def gen_tiles(a, cells):
+    L = [HEADER, "// Tile modules, cells = %s\n" % cells, "`default_nettype none\n"]
+    for k, t in sorted(a.kinds().items()):
+        L.append(gen_tile(t, cells))
+    L.append("`default_nettype wire")
+    return "\n".join(L) + "\n"
+
+
+# ---------------------------------------------------------------- core
 
 def gen_core(a, g):
     tiles = tile_order(a)
     tidx = {t.name: i for i, t in enumerate(tiles)}
     nio = len(a.io_order())
     nb = max(1, a.ram_blocks)
+    ios = a.io_order()
+    g0, g1 = a.gclk_pins()
     L = []
     w = L.append
     w(HEADER)
     w("`default_nettype none\n")
-    w("module rasterfall_core_%s (" % g)
-    w("\tinput wire [%d:0] cfg," % (len(tiles) * A.BITS_PER_TILE - 1))
-    w("\tinput wire gsr,\n\tinput wire enable,\n\tinput wire ramcfg,")
-    w("\tinput wire cfg_clk,\n\tinput wire [%d:0] ram_cfg_we," % (nb - 1))
-    w("\tinput wire [6:0] ram_cfg_addr,\n\tinput wire [31:0] ram_cfg_wdata,")
-    w("\toutput wire [%d:0] ram_cfg_rdata," % (nb * 32 - 1))
-    w("\tinput wire clk_int,")
-    for p in ("pad_in",):
-        w("\tinput wire [%d:0] %s," % (nio - 1, p))
-    w("\toutput wire [%d:0] pad_out,\n\toutput wire [%d:0] pad_oe," % (nio - 1, nio - 1))
-    w("\toutput wire [%d:0] pad_pu,\n\toutput wire [%d:0] pad_st" % (nio - 1, nio - 1))
-    w(");")
-    # declare nodes
+    w("module rasterfall_core_%s #(\n\tparameter BAKED = 0,\n\tparameter [%d:0] RF_CFG = %d'd0\n) (" %
+      (g, len(tiles) * A.BITS_PER_TILE - 1, len(tiles) * A.BITS_PER_TILE))
+    w("""\tinput wire cfg_clk,
+\tinput wire cfg_we,
+\tinput wire [15:0] cfg_addr,
+\tinput wire [31:0] cfg_wdata,
+\tinput wire [15:0] cfg_raddr,
+\toutput reg [31:0] cfg_rdata,
+\tinput wire gsr,
+\tinput wire enable,
+\tinput wire ramcfg,""")
+    w("\tinput wire [%d:0] ram_cfg_we,\n\tinput wire [6:0] ram_cfg_addr,\n\tinput wire [31:0] ram_cfg_wdata," % (nb - 1))
+    w("\toutput wire [%d:0] ram_cfg_rdata,\n\tinput wire clk_int," % (nb * 32 - 1))
+    w("\tinput wire [%d:0] pad_in,\n\toutput wire [%d:0] pad_out,\n\toutput wire [%d:0] pad_oe," % (nio - 1, nio - 1, nio - 1))
+    w("\toutput wire [%d:0] pad_pu,\n\toutput wire [%d:0] pad_st\n);" % (nio - 1, nio - 1))
     w("\twire gclk0, gclk1;")
-    names = sorted(n for n in a.nodes if a.nodes[n] not in ("const", "global"))
-    for n in names:
-        w("\twire %s;" % n)
+    wires = set()
     for t in tiles:
-        w("\twire [%d:0] cfg_%s = cfg[%d +: %d];" % (A.BITS_PER_TILE - 1, t.name,
-                                                    tidx[t.name] * A.BITS_PER_TILE, A.BITS_PER_TILE))
+        for m in t.muxes:
+            if is_wire_rel(m.dst_rel):
+                wires.add(m.dst)
+    for n in sorted(wires):
+        w("\twire %s;" % n)
     if a.ram_blocks == 0:
         w("\tassign ram_cfg_rdata = 32'd0;")
-    ios = a.io_order()
-    g0, g1 = a.gclk_pins()
     for t in tiles:
-        f = t.fieldmap()
-        c = "cfg_" + t.name
-
-        def fld(name):
-            fd = f[name]
-            if fd.width == 1:
-                return "%s[%d]" % (c, fd.bit)
-            return "%s[%d +: %d]" % (c, fd.bit, fd.width)
-        w("\n\t// ---- %s (%s)" % (t.name, t.kind))
-        for m in t.muxes:
-            srcs = ", ".join(vname(s) for s in reversed(m.srcs))
-            w("\trf_mux #(.N(%d), .SW(%d)) m_%s_%s (.sel(%s[%d +: %d]), .in({%s}), .out(%s));" %
-              (len(m.srcs), m.width, t.name, m.name, c, m.bit, m.width, srcs, m.dst))
-        if t.kind == "global":
-            for i, pin in ((0, g0), (1, g1)):
-                s = fld("gclk%d_src" % i)
-                w("\tassign gclk%d = (%s == 2'd1) ? pad_in[%d] : (%s == 2'd2) ? clk_int : 1'b0;" %
-                  (i, s, pin, s))
-        elif t.kind == "logic":
-            x, y = t.x, t.y
-            n = A.node
-            w("\twire %s_clk = (%s ? gclk1 : gclk0) ^ %s;" % (t.name, fld("clk_sel"), fld("clk_inv")))
+        w("\twire [31:0] rd_%s;" % t.name)
+    for t in tiles:
+        x, y = t.x, t.y
+        ins, outs = tile_ports(t)
+        conn = [".cfg_clk(cfg_clk)", ".cfg_we(cfg_we && cfg_addr[15:4] == 12'h0%X%X)" % (x, y),
+                ".cfg_wsel(cfg_addr[3:0])", ".cfg_wdata(cfg_wdata)", ".cfg_rsel(cfg_raddr[3:0])",
+                ".cfg_rdata(rd_%s)" % t.name, ".gsr(gsr)", ".enable(enable)"]
+        if t.kind != "global":
+            conn += [".gclk0(gclk0)", ".gclk1(gclk1)"]
+        for r in ins:
+            n = a.resolve(t, r)
+            conn.append(".in_%s(%s)" % (r, "1'b0" if n == A.NC else n))
+        for r in outs:
+            conn.append(".out_%s(%s)" % (r, A.node(x, y, r)))
+        if t.kind == "logic":
             below = a.tiles.get((x, y - 1))
-            cin_below = n(x, y - 1, "cout") if below is not None and below.kind == "logic" else "1'b0"
-            w("\twire %s_cin = (%s == 2'd1) ? 1'b1 : (%s == 2'd2) ? %s : 1'b0;" %
-              (t.name, fld("cin_sel"), fld("cin_sel"), cin_below))
-            w("\twire [%d:0] %s_c;" % (A.LCS, t.name))
-            w("\tassign %s_c[0] = %s_cin;" % (t.name, t.name))
-            w("\twire %s;" % n(x, y, "cout"))
-            w("\tassign %s = %s_c[%d];" % (n(x, y, "cout"), t.name, A.LCS))
-            for i in range(A.LCS):
-                ins = ", ".join(n(x, y, "lc%d_i%d" % (i, j)) for j in (3, 2, 1, 0))
-                w("\trf_lc lc_%s_%d (.cfg(%s), .i({%s}), .ci(%s_c[%d]), .clk(%s_clk), .ce(%s), .sr(%s), "
-                  ".gsr(gsr), .o(%s), .co(%s_c[%d]));" %
-                  (t.name, i, fld("lc%d_init" % i).split("[")[0] + "[%d +: 20]" % f["lc%d_init" % i].bit,
-                   ins, t.name, i, t.name, n(x, y, "ce"), n(x, y, "sr"),
-                   n(x, y, "o%d" % i), t.name, i + 1))
+            w("\twire %s;" % A.node(x, y, "cout"))
+            conn += [".cin(%s)" % (A.node(x, y - 1, "cout") if below is not None and below.kind == "logic" else "1'b0"),
+                     ".cout(%s)" % A.node(x, y, "cout")]
         elif t.kind.startswith("io"):
-            k = ios.index((t.x, t.y))
-            n = A.node
-            w("\tassign pad_out[%d] = %s;" % (k, n(t.x, t.y, "o")))
-            w("\tassign pad_oe[%d] = %s & enable;" % (k, n(t.x, t.y, "oe")))
-            w("\tassign pad_pu[%d] = %s & enable;" % (k, fld("pullup")))
-            w("\tassign pad_st[%d] = %s;" % (k, fld("schmitt")))
-            w("\tassign %s = %s & pad_in[%d];" % (n(t.x, t.y, "i"), fld("ie"), k))
+            n = ios.index((x, y))
+            conn += [".pad_in(pad_in[%d])" % n, ".pad_out(pad_out[%d])" % n, ".pad_oe(pad_oe[%d])" % n,
+                     ".pad_pu(pad_pu[%d])" % n, ".pad_st(pad_st[%d])" % n]
+        elif t.kind == "global":
+            conn += [".pad_g0(pad_in[%d])" % g0, ".pad_g1(pad_in[%d])" % g1, ".clk_int(clk_int)",
+                     ".gclk0_out(gclk0)", ".gclk1_out(gclk1)"]
         elif t.kind == "ram_lo":
-            x, y = t.x, t.y
-            n = A.node
             b = (y - 1) // 2
-            hi = (x, y + 1)
-            w("\twire ram%d_clk = (%s ? gclk1 : gclk0) ^ %s;" % (b, fld("clk_sel"), fld("clk_inv")))
-            w("\twire [7:0] ram%d_do;" % b)
-            for i in range(4):
-                w("\tassign %s = ram%d_do[%d];" % (n(x, y, "do%d" % i), b, i))
-                w("\tassign %s = ram%d_do[%d];" % (n(*hi, "do%d" % (i + 4)), b, i + 4))
-            addr = ", ".join(n(x, y, "addr%d" % i) for i in range(8, -1, -1))
-            di = ", ".join(n(*hi, "di%d" % i) for i in range(7, -1, -1))
-            w("\trf_ram ram%d (.clk(ramcfg ? cfg_clk : ram%d_clk), .en(%s & enable), .we(%s), "
-              ".addr({%s}), .di({%s}), .dout(ram%d_do), .ramcfg(ramcfg), "
-              ".cfg_we(ram_cfg_we[%d]), .cfg_addr(ram_cfg_addr), .cfg_wdata(ram_cfg_wdata), "
-              ".cfg_rdata(ram_cfg_rdata[%d +: 32]));" %
-              (b, b, n(*hi, "en"), n(x, y, "we"), addr, di, b, b, b * 32))
+            w("\twire [7:0] ram%d_di; wire ram%d_en; wire [3:0] ram%d_dohi;" % (b, b, b))
+            conn += [".ramcfg(ramcfg)", ".ram_cfg_we(ram_cfg_we[%d])" % b, ".ram_cfg_addr(ram_cfg_addr)",
+                     ".ram_cfg_wdata(ram_cfg_wdata)", ".ram_cfg_rdata(ram_cfg_rdata[%d +: 32])" % (b * 32),
+                     ".hi_di(ram%d_di)" % b, ".hi_en(ram%d_en)" % b, ".do_hi(ram%d_dohi)" % b]
+        elif t.kind == "ram_hi":
+            b = (y - 2) // 2
+            conn += [".di_out(ram%d_di)" % b, ".en_out(ram%d_en)" % b, ".do_in(ram%d_dohi)" % b]
+        w("\trf_tile_%s #(.BAKED(BAKED), .CFG(RF_CFG[%d +: %d])) %s (\n\t\t%s);" %
+          (t.kind, tidx[t.name] * A.BITS_PER_TILE, nwords(t) * 32, t.name, ",\n\t\t".join(conn)))
+    w("\talways @(*) begin\n\t\tcase (cfg_raddr[15:4])")
+    for t in tiles:
+        w("\t\t12'h0%X%X: cfg_rdata = rd_%s;" % (t.x, t.y, t.name))
+    w("\t\tdefault: cfg_rdata = 32'd0;\n\t\tendcase\n\tend")
     w("endmodule\n\n`default_nettype wire")
     return "\n".join(L) + "\n"
 
 
+# ---------------------------------------------------------------- fabric
+
 def gen_fabric(a, g):
-    tiles = tile_order(a)
     nio = len(a.io_order())
     nb = max(1, a.ram_blocks)
-    nbits = len(tiles) * A.BITS_PER_TILE
     L = []
     w = L.append
     w(HEADER)
@@ -156,12 +318,12 @@ def gen_fabric(a, g):
       (nio - 1, nio - 1))
     w("\tlocalparam [31:0] ID = 32'h%08X;" % A.ID_WORD)
     w("\tlocalparam [31:0] GEOMETRY = 32'h%08X;" % a.geometry_word())
-    w("\tassign cfg_ready = 1'b1;")
-    w("\treg [2:0] control;   // [0] ENABLE, [1] GSR, [2] RAMCFG")
-    w("\treg [1:0] en_d;")
-    w("\tassign enabled = control[0];")
-    w("\twire ram_sel = cfg_addr[15:9] == 7'b0001000;")
-    w('''
+    w("""\tassign cfg_ready = 1'b1;
+\treg [2:0] control;   // [0] ENABLE, [1] GSR, [2] RAMCFG
+\treg [1:0] en_d;
+\tassign enabled = control[0];
+\twire ram_sel = cfg_addr[15:9] == 7'b0001000;
+
 \talways @(posedge cfg_clk or negedge cfg_rst_n)
 \t\tif (!cfg_rst_n) begin
 \t\t\tcontrol <= 3'd0;
@@ -171,37 +333,21 @@ def gen_fabric(a, g):
 \t\t\tif (cfg_we && cfg_addr == 16'h7F02)
 \t\t\t\tcontrol <= cfg_wdata[2:0];
 \t\tend
-''')
-    # one register per implemented configuration word; unimplemented bits
-    # are masked to constant 0 (and removed by synthesis)
-    parts = []
-    words = []
-    for t in tiles:
-        for k in range(A.WORDS_PER_TILE):
-            m = 0
-            for b in range(32 * k, min(32 * (k + 1), t.nbits)):
-                m |= 1 << (b - 32 * k)
-            ad = a.word_addr(t.x, t.y, k)
-            if m:
-                nm = "cw_%s_%d" % (t.name, k)
-                w("\treg [31:0] %s;" % nm)
-                w("\twire [31:0] %sm = %s & 32'h%08X;" % (nm, nm, m))
-                w("\talways @(posedge cfg_clk) if (cfg_we && cfg_addr == 16'h%04X) %s <= cfg_wdata;" % (ad, nm))
-                words.append((ad, nm + "m"))
-                parts.append(nm + "m")
-            else:
-                parts.append("32'd0")
-    w("\twire [%d:0] cfg = {%s};" % (nbits - 1, ", ".join(reversed(parts))))
-    w("\n\twire [%d:0] ram_cfg_rdata;" % (nb * 32 - 1))
-    w("\treg [15:0] r_addr;\n\treg r_pend;\n\treg [31:0] rd;")
-    w("\talways @(*) begin\n\t\tcase (r_addr)")
-    for ad, nm in words:
-        w("\t\t16'h%04X: rd = %s;" % (ad, nm))
-    w("\t\t16'h7F00: rd = ID;\n\t\t16'h7F01: rd = GEOMETRY;\n\t\t16'h7F02: rd = {29'd0, control};")
-    w("\t\tdefault: rd = 32'd0;\n\t\tendcase")
+
+\treg [15:0] r_addr;
+\treg r_pend;
+\treg [31:0] rd;
+\twire [31:0] tile_rd;""")
+    w("\twire [%d:0] ram_cfg_rdata;" % (nb * 32 - 1))
+    w("\talways @(*) begin")
+    w("\t\tif (r_addr[15:12] == 4'h0) rd = tile_rd;")
+    w("\t\telse if (r_addr == 16'h7F00) rd = ID;")
+    w("\t\telse if (r_addr == 16'h7F01) rd = GEOMETRY;")
+    w("\t\telse if (r_addr == 16'h7F02) rd = {29'd0, control};")
     if a.ram_blocks:
-        w("\t\tif (r_addr[15:9] == 7'b0001000 && control[2] && r_addr[8:7] < %d)" % a.ram_blocks)
+        w("\t\telse if (r_addr[15:9] == 7'b0001000 && control[2] && r_addr[8:7] < %d)" % a.ram_blocks)
         w("\t\t\trd = ram_cfg_rdata[r_addr[8:7] * 32 +: 32];")
+    w("\t\telse rd = 32'd0;")
     w("\tend")
     w("""
 \talways @(posedge cfg_clk or negedge cfg_rst_n)
@@ -222,16 +368,19 @@ def gen_fabric(a, g):
     w("\twire [%d:0] ram_cfg_we;" % (nb - 1))
     for b in range(nb):
         w("\tassign ram_cfg_we[%d] = cfg_we && ram_sel && control[2] && cfg_addr[8:7] == 2'd%d;" % (b, b))
-    w("\twire [6:0] ram_cfg_addr = cfg_addr[6:0];")
     w("""
 \trasterfall_core_%s core (
-\t\t.cfg(cfg),
+\t\t.cfg_clk(cfg_clk),
+\t\t.cfg_we(cfg_we),
+\t\t.cfg_addr(cfg_addr),
+\t\t.cfg_wdata(cfg_wdata),
+\t\t.cfg_raddr(r_addr),
+\t\t.cfg_rdata(tile_rd),
 \t\t.gsr(~en_d[1] | control[1]),
 \t\t.enable(control[0]),
 \t\t.ramcfg(control[2]),
-\t\t.cfg_clk(cfg_clk),
 \t\t.ram_cfg_we(ram_cfg_we),
-\t\t.ram_cfg_addr(ram_cfg_addr),
+\t\t.ram_cfg_addr(cfg_addr[6:0]),
 \t\t.ram_cfg_wdata(cfg_wdata),
 \t\t.ram_cfg_rdata(ram_cfg_rdata),
 \t\t.clk_int(clk_int),
@@ -248,15 +397,20 @@ endmodule
 
 
 def main():
-    g = sys.argv[1]
-    out = sys.argv[2]
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--cells", choices=("std", "custom"), default="std")
+    ap.add_argument("geometry")
+    ap.add_argument("outdir")
+    args = ap.parse_args()
+    g, out = args.geometry, args.outdir
     a = A.by_name(g)
     os.makedirs(out, exist_ok=True)
+    with open(os.path.join(out, "rasterfall_tiles_%s.v" % args.cells), "w") as f:
+        f.write(gen_tiles(a, args.cells))
     with open(os.path.join(out, "rasterfall_core_%s.v" % g), "w") as f:
         f.write(gen_core(a, g))
     with open(os.path.join(out, "rasterfall_fabric_%s.v" % g), "w") as f:
         f.write(gen_fabric(a, g))
-    # implemented-bit mask of every tile word address (for tests and tools)
     masks = [0] * 4096
     for t in a.tiles.values():
         for b in range(t.nbits):

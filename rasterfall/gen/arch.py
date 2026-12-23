@@ -15,7 +15,7 @@ REVERSE = {N: S, S: N, E: W, W: E}
 LEFT = {N: W, W: S, S: E, E: N}
 RIGHT = {N: E, E: S, S: W, W: N}
 
-ARCH_VERSION = 1
+ARCH_VERSION = 2   # 2: uniform tiles (every tile of a kind is identical)
 WORDS_PER_TILE = 16
 BITS_PER_TILE = WORDS_PER_TILE * 32
 LCS = 8          # logic cells per logic tile
@@ -27,6 +27,20 @@ ID_WORD = 0x4C534152  # "LSAR"
 # constant sources (mux input 0 is always constant 0)
 C0 = "c0"
 C1 = "c1"
+NC = "nc"   # a source slot whose wire does not exist at this position: tied 0
+
+# Uniform tiles: every tile of a kind has the same multiplexers, sources (as
+# relative names) and configuration bits, so that one hardened tile can be
+# placed many times. Where a wire does not exist (at the fabric's edges) the
+# slot stays and is tied to 0 ("nc"). Relative source names:
+#   c0 c1 gclk0 gclk1     constants and global nets
+#   is<D><k>  iq<D><k>    single / quad arriving here, travelling D
+#   o<i>  i  do<n>        this tile's own outputs (cell, pad input, RAM)
+# Directions that can arrive at / leave each kind of tile:
+ARRIVE = {"logic": DIRS, "ram_lo": DIRS, "ram_hi": DIRS,
+          "io_w": (W,), "io_e": (E,), "io_s": (S,), "io_n": (N,)}
+LEAVE = {"logic": DIRS, "ram_lo": DIRS, "ram_hi": DIRS,
+         "io_w": (E,), "io_e": (W,), "io_s": (N,), "io_n": (S,)}
 
 
 def clog2(n):
@@ -40,10 +54,12 @@ class Mux:
     """A configuration-controlled multiplexer. srcs[0] is selected by the
     all-zero configuration and is always constant 0 (or the inert value)."""
 
-    def __init__(self, name, dst, srcs):
+    def __init__(self, name, dst, srcs, rel=None, dst_rel=None):
         self.name = name      # unique within the tile
         self.dst = dst        # node driven
-        self.srcs = srcs      # list of node names
+        self.srcs = srcs      # list of node names (NC where not connected)
+        self.rel = rel        # the same sources as relative names
+        self.dst_rel = dst_rel
         self.width = max(1, clog2(len(srcs)))
         self.bit = None       # first config bit within the tile
 
@@ -200,24 +216,56 @@ class Arch:
                 self._build_switchbox(t)
             t.allocate()
         self.nodes = self._collect_nodes()
+        self._check_uniform()
 
-    def _input_sources(self, t, pin, extra_local=()):
+    def _check_uniform(self):
+        """Every tile of a kind must be identical (one hardened tile each)."""
+        ref = {}
+        for t in self.tiles.values():
+            sig = ([(f.name, f.bit, f.width) for f in t.fields],
+                   [(m.name, m.dst_rel, m.bit, m.width, tuple(m.rel)) for m in t.muxes])
+            r = ref.setdefault(t.kind, (t, sig))
+            assert r[1] == sig, "tiles %s and %s differ" % (r[0].name, t.name)
+
+    def kinds(self):
+        """One representative tile per kind."""
+        rep = {}
+        for k in sorted(self.tiles):
+            t = self.tiles[k]
+            rep.setdefault(t.kind, t)
+        return rep
+
+    # ------------------------------------------------------------ relative names
+    def resolve(self, t, rel):
+        """Relative source name -> node name at tile t (NC if absent)."""
+        if rel in (C0, C1, "gclk0", "gclk1"):
+            return rel
+        if rel.startswith("is") or rel.startswith("iq"):
+            d, k = rel[2], int(rel[3:])
+            n = (self.incoming_sgl if rel[1] == "s" else self.incoming_quad)(t.x, t.y, d, k)
+            return n if n else NC
+        return node(t.x, t.y, rel)
+
+    def _mux(self, t, name, dst_rel, rels, pin=False):
+        seen, uniq = set(), []
+        for r in rels:                 # duplicates removed by relative name
+            if r not in seen:
+                seen.add(r)
+                uniq.append(r)
+        dst = node(t.x, t.y, dst_rel)
+        if pin:
+            t.inputs.append(dst)
+        t.muxes.append(Mux(name, dst, [self.resolve(t, r) for r in uniq], uniq, dst_rel))
+
+    def _input_rels(self, t, pin, local=()):
         """Sources of an input multiplexer for input pin number `pin`."""
-        x, y = t.x, t.y
-        srcs = [C0, C1]
-        for d in DIRS:
+        rels = [C0, C1]
+        for d in ARRIVE[t.kind]:
             for m in range(4):
-                s = self.incoming_sgl(x, y, d, (pin + 2 * m) % NSGL)
-                if s:
-                    srcs.append(s)
-        for d in DIRS:
-            q = self.incoming_quad(x, y, d, pin % NQUAD)
-            if q:
-                srcs.append(q)
-        for s in extra_local:
-            if s not in srcs:
-                srcs.append(s)
-        return srcs
+                rels.append("is%s%d" % (d, (pin + 2 * m) % NSGL))
+        for d in ARRIVE[t.kind]:
+            rels.append("iq%s%d" % (d, pin % NQUAD))
+        return rels + list(local)
 
     def _build_global(self, t):
         t.field("gclk0_src", 2)    # 0 off, 1 pin, 2 clk_int
@@ -234,105 +282,72 @@ class Arch:
         t.field("clk_sel", 1)
         t.field("clk_inv", 1)
         t.field("cin_sel", 2)      # 0 const 0, 1 const 1, 2 CO of the tile below
-        t.outputs = [node(x, y, "o%d" % i) for i in range(LCS)]
+        t.out_rel = ["o%d" % i for i in range(LCS)]
+        t.outputs = [node(x, y, r) for r in t.out_rel]
         for i in range(LCS):
             for j in range(4):
-                pin = node(x, y, "lc%d_i%d" % (i, j))
-                local = [t.outputs[i]] + [t.outputs[(i + j + 1 + 2 * m) % LCS] for m in range(4)]
-                t.inputs.append(pin)
-                t.muxes.append(Mux("imux_lc%d_i%d" % (i, j), pin,
-                                   self._input_sources(t, i + j, local)))
+                local = ["o%d" % i] + ["o%d" % ((i + j + 1 + 2 * m) % LCS) for m in range(4)]
+                self._mux(t, "imux_lc%d_i%d" % (i, j), "lc%d_i%d" % (i, j),
+                          self._input_rels(t, i + j, local), pin=True)
         for name, base in (("ce", 0), ("sr", 2)):
-            pin = node(x, y, name)
-            srcs = [C0, C1, "gclk0", "gclk1"] if name == "ce" else [C0, "gclk0", "gclk1"]
+            rels = [C0, C1, "gclk0", "gclk1"] if name == "ce" else [C0, "gclk0", "gclk1"]
             for d in DIRS:
                 for k in (base, base + 4):
-                    s = self.incoming_sgl(x, y, d, k)
-                    if s:
-                        srcs.append(s)
-            t.inputs.append(pin)
-            t.muxes.append(Mux("imux_" + name, pin, srcs))
+                    rels.append("is%s%d" % (d, k))
+            self._mux(t, "imux_" + name, name, rels, pin=True)
 
     def _build_io(self, t):
-        x, y = t.x, t.y
         t.field("ie", 1)
         t.field("pullup", 1)
         t.field("schmitt", 1)
-        t.outputs = [node(x, y, "i")]
-        for j, name in enumerate(("o", "oe")):
-            pin = node(x, y, name)
-            srcs = [C0, C1]
-            for d in DIRS:
-                for k in range(NSGL):
-                    s = self.incoming_sgl(x, y, d, k)
-                    if s:
-                        srcs.append(s)
-                for k in range(NQUAD):
-                    q = self.incoming_quad(x, y, d, k)
-                    if q:
-                        srcs.append(q)
-            t.inputs.append(pin)
-            t.muxes.append(Mux("imux_" + name, pin, srcs))
+        t.out_rel = ["i"]
+        t.outputs = [node(t.x, t.y, "i")]
+        for name in ("o", "oe"):
+            rels = [C0, C1]
+            for d in ARRIVE[t.kind]:
+                rels += ["is%s%d" % (d, k) for k in range(NSGL)]
+                rels += ["iq%s%d" % (d, k) for k in range(NQUAD)]
+            self._mux(t, "imux_" + name, name, rels, pin=True)
 
     def _build_ram(self, t):
-        x, y = t.x, t.y
         if t.kind == "ram_lo":
             pins = ["addr%d" % i for i in range(9)] + ["we"]
-            t.outputs = [node(x, y, "do%d" % i) for i in range(4)]
+            t.out_rel = ["do%d" % i for i in range(4)]
             t.field("clk_sel", 1)
             t.field("clk_inv", 1)
         else:
             pins = ["di%d" % i for i in range(8)] + ["en"]
-            t.outputs = [node(x, y, "do%d" % i) for i in range(4, 8)]
+            t.out_rel = ["do%d" % i for i in range(4, 8)]
+        t.outputs = [node(t.x, t.y, r) for r in t.out_rel]
         for j, p in enumerate(pins):
-            pin = node(x, y, p)
-            t.inputs.append(pin)
-            t.muxes.append(Mux("imux_" + p, pin, self._input_sources(t, j)))
+            self._mux(t, "imux_" + p, p, self._input_rels(t, j), pin=True)
 
     def _build_switchbox(self, t):
-        x, y = t.x, t.y
-        outs = t.outputs
+        outs = t.out_rel
         no = len(outs)
-        for d in DIRS:
+        arrive = ARRIVE[t.kind]
+        for d in LEAVE[t.kind]:
             for k in range(NSGL):
-                w = self.sgl(x, y, d, k)
-                if not w:
-                    continue
-                srcs = [C0]
+                rels = [C0]
                 for e in (d, LEFT[d], RIGHT[d]):
-                    for kk in (k, (k + 3) % NSGL):
-                        s = self.incoming_sgl(x, y, e, kk)
-                        if s and s not in srcs:
-                            srcs.append(s)
-                    q = self.incoming_quad(x, y, e, k % NQUAD)
-                    if q:
-                        srcs.append(q)
-                for o in (outs[k % no], outs[(k + 4) % no]) if no else ():
-                    if o not in srcs:
-                        srcs.append(o)
-                t.muxes.append(Mux("sb_s%s%d" % (d, k), w, srcs))
+                    if e not in arrive:
+                        continue
+                    rels += ["is%s%d" % (e, k), "is%s%d" % (e, (k + 3) % NSGL)]
+                    rels.append("iq%s%d" % (e, k % NQUAD))
+                rels += [outs[k % no], outs[(k + 4) % no]]
+                self._mux(t, "sb_s%s%d" % (d, k), "s%s%d" % (d, k), rels)
             for k in range(NQUAD):
-                w = self.quad(x, y, d, k)
-                if not w:
-                    continue
-                srcs = [C0]
+                rels = [C0]
                 for e in (d, LEFT[d], RIGHT[d]):
-                    q = self.incoming_quad(x, y, e, k)
-                    if q:
-                        srcs.append(q)
-                for m in range(4):
-                    s = self.incoming_sgl(x, y, d, (k + 2 * m) % NSGL)
-                    if s and s not in srcs:
-                        srcs.append(s)
-                for m in range(4):
-                    if no:
-                        o = outs[(k + 2 * m) % no]
-                        if o not in srcs:
-                            srcs.append(o)
-                t.muxes.append(Mux("sb_q%s%d" % (d, k), w, srcs))
+                    if e in arrive:
+                        rels.append("iq%s%d" % (e, k))
+                if d in arrive:
+                    rels += ["is%s%d" % (d, (k + 2 * m) % NSGL) for m in range(4)]
+                rels += [outs[(k + 2 * m) % no] for m in range(4)]
+                self._mux(t, "sb_q%s%d" % (d, k), "q%s%d" % (d, k), rels)
 
     def _collect_nodes(self):
-        nodes = {C0: "const", C1: "const", "gclk0": "global", "gclk1": "global"}
+        nodes = {C0: "const", C1: "const", NC: "const", "gclk0": "global", "gclk1": "global"}
         for t in self.tiles.values():
             for o in t.outputs:
                 nodes[o] = "out"

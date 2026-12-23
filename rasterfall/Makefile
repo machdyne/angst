@@ -2,9 +2,12 @@
 # Copyright (c) 2026 Lone Dynamics Corporation. All rights reserved.
 # Released under the LDOL; see ../LICENSE.md.
 #
-#   make rtl          generate the fabric RTL for every geometry
+#   make rtl          generate the fabric RTL for every geometry (tiles: std and custom)
+#   CELLS=std|custom  tile implementation for tests and builds (default std)
 #   make test         configuration-port test, end-to-end design tests
-#                     (simulation + bounded formal equivalence), UART build A
+#                     (simulation + bounded formal equivalence), UART build A,
+#                     std/custom tile equivalence (make test CELLS=custom for
+#                     the custom-cell models)
 #   make ecp5-a       emulation build A bitstream + blink image, needs BOARD
 #                     (BOARD=mozart_ml1, lakritz or schoko; see syn/ecp5/*.lpf) (ECP5_GEOM=r2x2 fits
 #                     a 25F; r4x4 synthesizes to ~27k LUT4 and does not route yet)
@@ -16,7 +19,8 @@ GEOMS   = r2x2 r4x4 full
 DESIGNS = counter comb lfsr
 ALLDESIGNS = $(DESIGNS) blink
 B       = build
-PRIMS   = rtl/prims/rf_prims.v
+CELLS  ?= std
+PRIMS   = rtl/prims/rf_prims.v rtl/prims/rfc_models.v $(B)/rtl/rasterfall_tiles_$(CELLS).v
 GEN     = gen/arch.py gen/rasterfall_gen.py
 CYCLES  = 3000
 DEPTH   = 30
@@ -29,10 +33,10 @@ sim: test
 lint: rtl
 	verilator --lint-only -Wall -Wno-DECLFILENAME -Wno-UNUSEDSIGNAL -Wno-UNUSEDPARAM -Wno-WIDTHEXPAND \
 	  -Wno-UNOPTFLAT -Wno-MULTIDRIVEN -Wno-PINCONNECTEMPTY -DRF_NIO=8 -DRF_GCLK0=7 -DRF_FABRIC=rasterfall_fabric_r2x2 \
-	  --top-module rasterfall_emu_top syn/ecp5/rasterfall_emu_top.v rtl/emu/rasterfall_uart.v $(PRIMS) \
+	  -Wno-MULTITOP --top-module rasterfall_emu_top syn/ecp5/rasterfall_emu_top.v rtl/emu/rasterfall_uart.v $(PRIMS) \
 	  $(B)/rtl/rasterfall_core_r2x2.v $(B)/rtl/rasterfall_fabric_r2x2.v
 
-.PHONY: all lint sim rtl test test-cfg test-designs test-emu-a datasheet ecp5-a ecp5-blink explorer clean
+.PHONY: all lint sim rtl test test-cells test-emu-nopins test-cfg test-designs test-emu-a datasheet ecp5-a ecp5-blink explorer clean
 .SECONDARY:
 
 all: rtl
@@ -40,10 +44,25 @@ all: rtl
 # ---------------------------------------------------------------- RTL
 rtl: $(foreach g,$(GEOMS),$(B)/rtl/rasterfall_fabric_$(g).v)
 $(B)/rtl/rasterfall_fabric_%.v $(B)/rtl/rasterfall_core_%.v $(B)/rtl/masks_%.hex: $(GEN)
-	python3 gen/rasterfall_gen.py $* $(B)/rtl
+	python3 gen/rasterfall_gen.py --cells custom $* $(B)/rtl
+	python3 gen/rasterfall_gen.py --cells std $* $(B)/rtl
 
 # ---------------------------------------------------------------- tests
-test: test-cfg test-designs test-emu-a
+test: test-cfg test-designs test-emu-a test-emu-nopins test-cells
+
+# build A without user pins (Mozart): blink image over UART, LED follows q[1]
+test-emu-nopins: rtl $(B)/designs/blink.json
+	python3 tools/rf_pnr.py --geom r2x2 --json $(B)/designs/blink.json --top blink --pcf syn/ecp5/blink_r2x2.pcf \
+	  --out $(B)/designs/blink_r2x2 > /dev/null
+	iverilog -g2005 -DRF_NOPINS -DRF_NIO=8 -DRF_GCLK0=7 -DRF_FABRIC=rasterfall_fabric_r2x2 \
+	  -DCFGHEX=\"$(B)/designs/blink_r2x2.cfg.hex\" -o $(B)/tb_nopins.vvp sim/tb_emu_nopins.v \
+	  syn/ecp5/rasterfall_emu_top.v rtl/emu/rasterfall_uart.v $(PRIMS) $(B)/rtl/rasterfall_core_r2x2.v \
+	  $(B)/rtl/rasterfall_fabric_r2x2.v
+	vvp -n $(B)/tb_nopins.vvp | grep -E "PASS|FAIL"
+
+# formal equivalence of the std and custom tile implementations
+test-cells: rtl
+	tools/rf_cells_equiv.sh $(B)
 
 test-cfg: $(foreach g,$(GEOMS),$(B)/rtl/rasterfall_fabric_$(g).v)
 	@for g in $(GEOMS); do \
@@ -67,10 +86,10 @@ test-designs: rtl $(foreach d,$(DESIGNS),$(B)/designs/$(d)_full.bin)
 	  python3 tools/rf_mktb.py $$p $(CYCLES) > $$p.tb.v && \
 	  iverilog -g2005 -o $$p.vvp $$p.tb.v sim/designs/$$d.v $(PRIMS) $(B)/rtl/rasterfall_core_full.v $(B)/rtl/rasterfall_fabric_full.v && \
 	  vvp -n $$p.vvp | grep -E "PASS|FAIL" || exit 1; \
-	  tools/rf_equiv.sh sim/designs/$$d.v $$d full $$p $(DEPTH) || { echo "EQUIV $$d FAILED"; exit 1; }; done
+	  CELLS=$(CELLS) tools/rf_equiv.sh sim/designs/$$d.v $$d full $$p $(DEPTH) || { echo "EQUIV $$d FAILED"; exit 1; }; done
 
 test-emu-a: rtl $(B)/designs/counter_r4x4.bin
-	sim/run_emu_a.sh $(B)
+	CELLS=$(CELLS) sim/run_emu_a.sh $(B)
 
 # ---------------------------------------------------------------- ECP5
 # BOARD selects syn/ecp5/BOARD.mk (DEVICE, PACKAGE, LPF, CLK_HZ)
@@ -118,3 +137,12 @@ $(B)/angst-rasterfall-datasheet.pdf: $(DATASHEET_SRC)
 
 clean:
 	rm -rf $(B)
+
+# ASIC trial (GF180MCU 7-track, OpenROAD): one tile kind at a target utilisation
+# make asic-tile KIND=logic UTIL=70 [ASIC_CELLS=std] [DROUTE=1]
+KIND ?= logic
+UTIL ?= 70
+ASIC_CELLS ?= std
+asic-tile: rtl
+	DROUTE=$(DROUTE) asic/run_tile.sh $(KIND) $(UTIL) $(ASIC_CELLS)
+.PHONY: asic-tile

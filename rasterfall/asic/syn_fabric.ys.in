@@ -1,0 +1,19 @@
+# Rasterfall full fabric for GF180MCU (hierarchical: each tile kind once)
+# Copyright (c) 2026 Lone Dynamics Corporation. All rights reserved.
+# Angst is released under the LDOL; see LICENSE.md.
+#
+read_verilog rtl/prims/rf_prims.v
+read_verilog -overwrite asic/rf_ram_gf180.v
+read_liberty -lib @SRAM_LIB@
+read_verilog build/rtl/rasterfall_tiles_std.v
+read_verilog build/rtl/rasterfall_core_@GEOM@.v
+read_verilog build/rtl/rasterfall_fabric_@GEOM@.v
+hierarchy -top rasterfall_fabric_@GEOM@
+synth -top rasterfall_fabric_@GEOM@
+dfflibmap -liberty @LIB@
+abc -liberty @LIB@
+hilomap -hicell gf180mcu_fd_sc_mcu7t5v0__tieh Z -locell gf180mcu_fd_sc_mcu7t5v0__tiel ZN
+splitnets -ports
+opt_clean -purge
+stat -liberty @LIB@ -liberty @SRAM_LIB@
+write_verilog -noattr -noexpr @NET@

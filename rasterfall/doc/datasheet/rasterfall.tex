@@ -35,7 +35,7 @@
 
 \input{lslogo}
 
-\newcommand{\docrev}{0.3}
+\newcommand{\docrev}{0.5}
 \newcommand{\docdate}{December 2026}
 \newcommand{\TBD}{\textcolor{lsgrey}{TBD}}
 \newcommand{\sig}[1]{\textsf{\textbf{#1}}}
@@ -163,6 +163,15 @@ RTL is generated, and first user designs have passed the complete flow in
 simulation and bounded formal equivalence checks (Section~\ref{sec:tools}).
 The emulation gateware has run on hardware (Part~II): an image loaded over
 UART, read back with a matching CRC, and a counter running in the fabric.
+A first place and route of the complete fabric for GF180MCU (64 logic
+tiles, RAM tiles with four 512\,$\times$\,8 SRAM macros, I/O tiles and
+the configuration logic; standard cells, power grid and configuration
+clock tree) fits a 3.4\,$\times$\,3.3\,mm block at 80\,\% placement
+density with global routing free of overflow, leaving about 1.9\,mm$^2$
+of the 1\,$\times$\,1 core for the configuration controller and pad
+ring connections. A quarter-size fabric (16 logic tiles, 2 RAM blocks)
+is fully routed with no design-rule violations; detailed routing of the
+full fabric (more memory than available so far) and timing are pending.
 No silicon exists.
 Architecture numbers (channel widths, multiplexer sizes) are the values of
 the first implementation and will be revised by measurements on reference
@@ -233,7 +242,10 @@ The fabric is a grid of tiles connected by a regular routing network:
         (Section~\ref{sec:clk}).
 \end{itemize}
 Every tile, including RAM and I/O tiles, has the same routing interface,
-so the routing graph is uniform. All routing is built from multiplexers:
+so the routing graph is uniform. Every tile of a kind is identical,
+including its configuration bits: where a wire does not exist at the edge of
+the fabric, its multiplexer input stays and is tied to 0. One hardened tile
+of each kind is therefore placed many times on the die. All routing is built from multiplexers:
 every wire has exactly one driver, chosen by configuration bits, so no
 configuration, including a corrupted or random one, can create contention
 on the die. A configuration can contain combinational loops; they can
@@ -414,7 +426,7 @@ Configuration is stored in latches on the die (flip-flops in the emulation
 of Part~II). It is organized in \textbf{words of 32 bits}: each tile
 position owns 16 words (512 bits), whether all bits are used or not. Bits
 not implemented read 0 and ignore writes. The full fabric implements
-32,884 configuration bits (about 4.1\,KB) in 1,680 words; a complete image
+33,832 configuration bits (about 4.2\,KB) in 1,680 words; a complete image
 of all tile words is 7.2\,KB, plus up to 2\,KB of RAM contents.
 The all-zero configuration is inert: every multiplexer selects constant 0,
 no flip-flop is enabled and no I/O drives.
@@ -559,7 +571,76 @@ pass-through to program the external memory. The register map is \TBD\
 \bottomrule
 \end{tabularx}
 \end{center}
-That is 40 signal pins plus supplies; the package (about 48 pins) is \TBD.
+That is 40 signal pins plus supplies.
+
+\subsection{COB module (wafer.space 1\,$\times$\,1)}\label{sec:cob}
+The first silicon will most likely be tested on the wafer.space
+chip-on-board module for the 1\,$\times$\,1 slot (die
+3.93\,$\times$\,5.12\,mm wire-bonded to a small PCB, 70-pin 0.4\,mm
+mezzanine connector HCTL HC-PBB40C-70DP-0.4V-02 on its underside; design
+files: \texttt{github.com/wafer-space/chip-on-board-wire-bonded-pcbs},
+\texttt{run-2/1x1-cob}). The module fixes the supply positions of the pad
+ring; it brings out all 56 signal pads (die pads 0--69 in the
+counter-clockwise order of the wafer.space pad ring). Rasterfall uses 40:
+\sig{IO0}--\sig{IO15} on die pads 0--16 (one side), \sig{IO16}--\sig{IO31}
+on pads 37--53 (opposite side), configuration and control on pads 19--29.
+The other 16 pads are reserved (not bonded to logic; may become user I/O or
+test signals). Part number LS-AR10AC (provisional).
+\begin{center}\scriptsize
+\begin{tabular}{@{}rrl@{\hspace{8mm}}rrl@{}}
+\toprule
+\textbf{Pin} & \textbf{Pad} & \textbf{Signal} & \textbf{Pin} & \textbf{Pad} & \textbf{Signal} \\
+\midrule
+1 & 7 & \sig{IO7} & 36 & 44 & \sig{IO23} \\
+2 & 6 & \sig{IO6} & 37 & 43 & \sig{IO22} \\
+3 & 5 & \sig{IO5} & 38 & 42 & \sig{IO21} \\
+4 & 4 & \sig{IO4} & 39 & 41 & \sig{IO20} \\
+5 & 3 & \sig{IO3} & 40 & 40 & \sig{IO19} \\
+6 & 2 & \sig{IO2} & 41 & 39 & \sig{IO18} \\
+7 & 1 & \sig{IO1} & 42 & 38 & \sig{IO17} \\
+8 & 0 & \sig{IO0} & 43 & 37 & \sig{IO16} \\
+9 & -- & VDD (I/O, 3.3 V) & 44 & -- & VDD (I/O, 3.3 V) \\
+10 & -- & GND & 45 & -- & GND \\
+11 & -- & VDD (core, 3.3 V) & 46 & -- & VDD (core, 3.3 V) \\
+12 & 69 & reserved & 47 & 32 & reserved \\
+13 & 68 & reserved & 48 & 31 & reserved \\
+14 & 67 & reserved & 49 & 30 & reserved \\
+15 & 66 & reserved & 50 & 29 & reserved \\
+16 & 65 & reserved & 51 & 28 & \sig{DONE} \\
+17 & 64 & reserved & 52 & 27 & \sig{RESETN} \\
+18 & -- & GND & 53 & -- & GND \\
+19 & -- & PWR\_AUX (not used) & 54 & -- & PWR\_AUX (not used) \\
+20 & 61 & reserved & 55 & 24 & \sig{SDA} \\
+21 & 60 & reserved & 56 & 23 & \sig{SCL} \\
+22 & 59 & reserved & 57 & 22 & \sig{MISO} \\
+23 & 58 & reserved & 58 & 21 & \sig{MOSI} \\
+24 & -- & VDD (I/O, 3.3 V) & 59 & 20 & \sig{MSCK} \\
+25 & -- & GND & 60 & 19 & \sig{MCS} \\
+26 & 55 & reserved & 61 & -- & GND \\
+27 & 54 & reserved & 62 & -- & VDD (I/O, 3.3 V) \\
+28 & 53 & \sig{IO31} & 63 & 16 & \sig{IO15} \\
+29 & 52 & \sig{IO30} & 64 & 15 & \sig{IO14} \\
+30 & 51 & \sig{IO29} & 65 & 14 & \sig{IO13} \\
+31 & 50 & \sig{IO28} / GCLK0 & 66 & 13 & \sig{IO12} / GCLK1 \\
+32 & 49 & \sig{IO27} & 67 & 12 & \sig{IO11} \\
+33 & 48 & \sig{IO26} & 68 & 11 & \sig{IO10} \\
+34 & 47 & \sig{IO25} & 69 & 10 & \sig{IO9} \\
+35 & 46 & \sig{IO24} & 70 & 9 & \sig{IO8} \\
+\bottomrule
+\end{tabular}
+\end{center}
+Connector mounting pads (MP) and the shell are GND. All supplies are 3.3\,V.
+\sig{PWR\_AUX} (pins 19, 54) is not used by Rasterfall.
+
+\subsection{Package (provisional)}
+The package is set by the die, not by the logic: every wafer.space
+1\,$\times$\,1 die is 3.93\,$\times$\,5.12\,mm however full the core is.
+The die needs an exposed paddle of at least about 4.5\,$\times$\,5.7\,mm,
+so a QFN body of 8\,$\times$\,8\,mm or more; a 7\,$\times$\,7\,mm body
+(paddle about 5.6\,mm) leaves too little margin. Proposed: QFN-56,
+8\,$\times$\,8\,mm, 0.5\,mm pitch (40 signals, supplies, reserved pads),
+exposed pad GND; to be confirmed with an assembly house (wafer.space offers
+COB only).
 
 % =====================================================================
 \section{Integration as IP}
@@ -617,7 +698,7 @@ Loading & over I\textsuperscript{2}C/Sechs, through Einfall, or over UART on the
 Packing rules: a flip-flop's D comes from the LUT of its own cell; the
 flip-flops of a tile share CLK, CE and SR.
 
-\subsection{Generator}
+\subsection{Generator and cell options}
 One architecture description, in a single small program
 (\texttt{rasterfall-gen}), produces everything that must agree: the fabric
 RTL (silicon and emulation variants), the nextpnr architecture database,
@@ -625,7 +706,24 @@ the configuration bit tables used by the bitstream tools, and the tables
 in this document. The generator is written for this architecture only, so
 that it stays small enough to audit.
 
+The generator emits one module per tile kind, each with its own
+configuration storage behind a common interface (word select, write data,
+read data), in one of two implementations with the same ports, the same
+configuration bits and the same bitstream:
+\begin{itemize}[leftmargin=*]
+  \item \textbf{std:} configuration in standard-cell flip-flops or latches,
+        routing through standard-cell multiplexers;
+  \item \textbf{custom:} our own cells: rows of static configuration bit
+        cells read through bit lines, and transmission-gate multiplexers with
+        a restoring output buffer (behavioural models until the GF180MCU cells
+        exist).
+\end{itemize}
+The two are proven equivalent, tile kind by tile kind, signal by signal
+(Section~\ref{sec:verif}). The choice is made per die and is not visible to
+designs or tools.
+
 \subsection{Verification}
+\label{sec:verif}
 Every test design goes through the whole flow: synthesis, place and route,
 image, load into the generated fabric RTL, then
 \begin{itemize}[leftmargin=*]
@@ -635,7 +733,10 @@ image, load into the generated fabric RTL, then
 \end{itemize}
 Further: random designs, write/readback of every configuration word,
 scrub-repair tests with injected bit errors, and gate-level simulation of
-the hardened netlist. This checks the generator, nextpnr and the bitstream
+the hardened netlist. The std and custom tile implementations are proven
+equivalent for every tile kind: every configuration bit, multiplexer output
+and cell signal of one matches the other for all configuration writes and
+all inputs. This checks the generator, nextpnr and the bitstream
 tools together, on every change.
 
 % =====================================================================
@@ -653,7 +754,7 @@ LUT4 / flip-flops & 512 / 512 \\
 RAM & up to 4\,$\times$\,512\,$\times$\,8 bits (provisional) \\
 Global clocks & 2 \\
 Maximum clock frequency & \TBD \\
-Configuration size & 32,884 bits (4.1\,KB) implemented; image 7.2\,KB + RAM \\
+Configuration size & 33,832 bits (4.2\,KB) implemented; image 7.2\,KB + RAM \\
 Configuration time & under 10\,ms (estimate) \\
 Supply current & \TBD \\
 Operating temperature & \TBD \\
@@ -667,7 +768,8 @@ Operating temperature & \TBD \\
 \toprule
 \textbf{Part number} & \textbf{Description} & \textbf{Status} \\
 \midrule
-LS-AR10 & stand-alone device, package \TBD & in development \\
+LS-AR10 & stand-alone device, package \TBD\ (QFN-56 8\,$\times$\,8\,mm proposed) & in development \\
+LS-AR10AC & on the wafer.space 1\,$\times$\,1 COB module (Section~\ref{sec:cob}) & in development \\
 LS-AR10-25F & emulation gateware, LFE5U-25F (Part II) & in development \\
 LS-AR10-45F & emulation gateware, LFE5U-45F (Part II) & in development \\
 \bottomrule
@@ -751,6 +853,11 @@ generated fabric RTL, own place and route, configuration size measured
 block organized as 128\,$\times$\,32 with byte enables. \\
 0.3 & December 2026 & First hardware result (Part~II); board list; bridge
 commands \texttt{P} and \texttt{?}, beacon. \\
+0.4 & December 2026 & Uniform tiles (architecture version 2, GEOMETRY
+changes); std and custom cell options; equivalence proof between them. \\
+0.5 & December 2026 & Pinout on the wafer.space 1\,$\times$\,1 COB module
+(LS-AR10AC); package proposal QFN-56 8\,$\times$\,8\,mm; first GF180MCU
+place-and-route results. \\
 \bottomrule
 \end{tabularx}
 \end{center}

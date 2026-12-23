@@ -428,7 +428,7 @@ class Design:
         for t in self.a.tiles.values():
             for m in t.muxes:
                 for sel, s in enumerate(m.srcs):
-                    if s in (A.C0, A.C1, "gclk0", "gclk1"):
+                    if s in (A.C0, A.C1, A.NC, "gclk0", "gclk1"):
                         continue
                     self.edges.setdefault(s, []).append((m.dst, t, m, sel))
 

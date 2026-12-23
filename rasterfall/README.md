@@ -18,8 +18,9 @@ was loaded over UART, read back with a matching CFGCRC, enabled, and the
 
 ```
 gen/arch.py               architecture description (single source of truth)
-gen/rasterfall_gen.py     generator: fabric RTL for a geometry
+gen/rasterfall_gen.py     generator: tile modules (--cells std|custom), grid, fabric
 rtl/prims/rf_prims.v      hand-written primitives: mux, logic cell, RAM
+rtl/prims/rfc_models.v    custom cells: configuration bit row, transmission-gate mux
 rtl/emu/rasterfall_uart.v UART bridge for emulation build A
 syn/                      Yosys script, techmap and user primitives (RF_*)
 syn/ecp5/                 emulation top for ECP5, board files
@@ -27,6 +28,7 @@ tools/rf_pnr.py           pack, place, route, image (.bin, .cfg.hex, .bits.v)
 tools/rf_mktb.py          test bench: image vs. original design
 tools/rf_mkbaked.py       fabric with the image as constants (build B, formal)
 tools/rf_equiv.sh         bounded formal equivalence (Yosys SAT)
+tools/rf_cells_equiv.sh   std = custom proof for every tile kind
 tools/rasterfall_load.py  host loader for build A (pyserial)
 sim/                      configuration-port test, test designs, build A test
 doc/datasheet/            draft datasheet = specification
@@ -57,6 +59,67 @@ unconstrained.
 Not yet supported by the toolchain: carry-chain inference, RAM blocks
 (both are in the fabric RTL), timing analysis.
 
+## Package and COB module
+
+The first silicon would be tested on the wafer.space chip-on-board module
+for the 1x1 slot (70-pin 0.4 mm mezzanine connector). The datasheet
+(section "COB module") gives the full pinout: IO0-IO15 on die pads 0-16,
+IO16-IO31 on pads 37-53, configuration (MCS, MSCK, MOSI, MISO), I2C (SCL,
+SDA), RESETN and DONE on pads 19-29, 16 pads reserved. A packaged part
+would be QFN-56, 8x8 mm (proposed): the 3.93 x 5.12 mm die sets the body
+size, not the logic.
+
+## ASIC trial (GF180MCU)
+
+`asic/` places and routes single tiles with OpenROAD against the GF180MCU
+7-track library (open_pdks `gf180mcuC`): `make asic-tile KIND=logic
+UTIL=80 DROUTE=1` (needs `yosys`, `openroad` and `PDK_ROOT`). Results
+(standard-cell option, configuration bits as flip-flops, 2026-12-23):
+
+| Tile | Cells | Core | Density | Detailed route |
+|---|---|---|---|---|
+| logic (8 LUT4) | 2,835 | 359 x 357 um | 83 % | 0 violations |
+| logic (8 LUT4) | 2,835 | 335 x 333 um | 94 % | 0 violations |
+| ram_lo / ram_hi (without SRAM) | ~1,290 | 218 x 216 um | 91 % | 0 violations |
+
+Full fabric, flat (`asic/run_fabric.sh place 3400 3300`; about 30 min):
+207,830 cells, 8.09 mm² standard cells + 0.84 mm² SRAM (4 x sram512x8,
+`asic/rf_ram_gf180.v`) in a 3.4 x 3.3 mm block (core 11.06 mm²), 80 %
+density, power grid (M1 rails, M4/M5 straps) and configuration clock tree
+(33,891 sinks); global routing 0 overflow (M2 56 %, M3 54 %, M4 16 %, M5
+23 %). Detailed routing of the full fabric needs more than 8 GB (it ran
+out of memory here at ~6 GB); expect ~13 GB peak.
+
+![r4x4 routed](doc/asic/rasterfall_r4x4_gf180.png)
+
+r4x4 fabric (16 logic tiles, 2 RAM blocks, 16 I/O; `GEOM=r4x4
+asic/run_fabric.sh place 1820 1820`, then `droute`): 56,281 cells, 2.16 mm²
+std + 0.42 mm² SRAM in 1.82 x 1.82 mm, 78 % density, power grid + clock
+tree, **fully detail-routed: 56,234 nets, 0 DRC violations** (7 min, 3.2
+GB peak, 2 threads). Flat placement clusters each tile but not in grid
+order; a per-tile floorplan will be needed for uniform timing.
+
+Tile runs: no power grid (30 % of routing tracks held back for it). The I/O and
+global tiles are pin-limited on their own and are budgeted from synthesis.
+Each RAM block maps to one `gf180mcu_fd_ip_sram__sram512x8m8wm1`
+(432 x 485 um); configuration then writes a word as four bytes.
+
+## Cell options
+
+Every tile of a kind is identical (architecture version 2), and the
+generator emits one module per tile kind with its own configuration
+storage, in two implementations with the same bitstream:
+
+* `std`: standard-cell flip-flops/latches and multiplexers (default);
+* `custom`: our own cells, rows of configuration bit cells read through bit
+  lines and transmission-gate multiplexers (`rtl/prims/rfc_models.v`, models
+  until the GF180MCU cells exist).
+
+`make test CELLS=custom` runs every test on the custom version;
+`make test-cells` proves both equivalent, tile kind by tile kind
+(`tools/rf_cells_equiv.sh`, Yosys equiv passes; matching signal by signal
+also handles the combinational loops a configuration can create).
+
 ## Hardware test (emulation build A, r2x2)
 
 **Machdyne Mozart ML1/ML2 (LFE5U-45F)** needs no wiring: the module's
@@ -77,7 +140,7 @@ revision and use the machboot firmware that matches the module:
 
 The gateware sends "RF!" lines until it receives its first byte (a sign
 that it runs); the loader skips them and the machboot supervisor's log.
-Expected: `--id` prints ID 0x4C534152 and GEOMETRY 0x10011845; loading
+Expected: `--id` prints ID 0x4C534152 and GEOMETRY 0x10021845; loading
 prints "readback and CFGCRC OK, fabric enabled"; `--watch 3` then prints
 the fabric outputs every 0.1 s, and IO3..IO0 count at 11.4 Hz (48 MHz /
 2^22). On boards with an LED, it blinks with counter bit q[1]. `--disable`
@@ -95,7 +158,7 @@ adapter's TX), GND to a PMOD GND pin. 115200 baud.
     python3 tools/rasterfall_load.py --port /dev/ttyUSB0 --id
     python3 tools/rasterfall_load.py --port /dev/ttyUSB0 build/ecp5/blink_r2x2.bin
 
-Expected: `--id` prints ID 0x4C534152 and GEOMETRY 0x10011845; loading
+Expected: `--id` prints ID 0x4C534152 and GEOMETRY 0x10021845; loading
 prints "readback and CFGCRC OK, fabric enabled". Then the LEDs blink:
 Schoko R/G/B = q[1]/q[2]/q[3] (about 2.9, 1.4 and 0.7 Hz), Lakritz LED_B
 = q[1]. Pulling fabric I/O 4 (`en`; Schoko PMOD B pin 7, Lakritz PMOD A

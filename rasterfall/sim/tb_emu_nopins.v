@@ -34,7 +34,7 @@ module tb_emu_nopins;
 		$fclose(fd);
 		repeat (300) @(posedge clk);
 		send("I"); recv32(got); if (got !== 32'h4C534152) errors = errors + 1; recv32(got);
-		if (got !== 32'h10011845) begin errors = errors + 1; $display("GEOMETRY %h", got); end
+		if (got !== 32'h10021845) begin errors = errors + 1; $display("GEOMETRY %h", got); end
 		for (i = 0; i < n; i = i + 16) begin
 			send("B"); send(addrs[i][7:0]); send(addrs[i][15:8]); send(8'd16); send(8'd0);
 			for (j = 0; j < 16; j = j + 1) send32(datas[i + j]);

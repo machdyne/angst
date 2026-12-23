@@ -50,8 +50,8 @@ def main():
     for io in range(nio):
         if io not in used:
             w("\tassign pad_in[%d] = 1'b0;" % io)
-    w("\twire [31:0] ram_rd;")
-    w("\trasterfall_core_%s core (.cfg(RF_CFG), .gsr(1'b0), .enable(1'b1), .ramcfg(1'b0), .cfg_clk(1'b0),"
+    w("\trasterfall_core_%s #(.BAKED(1), .RF_CFG(RF_CFG)) core (.cfg_clk(1'b0), .cfg_we(1'b0), .cfg_addr(16'd0),"
+      " .cfg_wdata(32'd0), .cfg_raddr(16'd0), .cfg_rdata(), .gsr(1'b0), .enable(1'b1), .ramcfg(1'b0),"
       " .ram_cfg_we(%d'd0), .ram_cfg_addr(7'd0), .ram_cfg_wdata(32'd0), .ram_cfg_rdata(),"
       " .clk_int(1'b0), .pad_in(pad_in), .pad_out(pad_out), .pad_oe(pad_oe), .pad_pu(pad_pu), .pad_st(pad_st));" %
       (g, max(1, a.ram_blocks)))
