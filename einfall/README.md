@@ -44,14 +44,14 @@ auditable from RTL to GDS, not low cost.
   programming time; optional external clock; RESETN with an external RC.
 * **Optional:** a small eFuse block for an ID or key, separate from the
   rest of the design.
-* **Process:** GF180MCU, single 3.3 V supply; provisional package QFN-12.
+* **Process:** GF180MCU, single 3.3 V supply; provisional package QFN-16 (5 x 5 mm).
 * **Prototype:** ECP5 FPGA (first target: Machdyne Mozart ML1, LFE5U-45F).
 
 ## Status
 
 * **Nudel CPU:** RTL complete and passing its tests (below) at every
   datapath width.
-* **Draft datasheet** (`make datasheet`, revision 0.7): the specification
+* **Draft datasheet** (`make datasheet`, revision 0.8): the specification
   the SoC RTL is written against: pinout, address map, boot, Sechs
   interface, programming mode (hardware loader), SPI memory and image
   format, F-RAM read endurance, sleeping, all peripheral registers, ECP5
@@ -97,7 +97,7 @@ tools/           nudel_iss.py: reference model (instruction-set simulator);
                  einfall_image.py: SPI memory image builder
 doc/             block diagram, Nudel description
 doc/datasheet/   draft datasheet (LaTeX; logo from ../doc/latex/)
-kicad/           KiCad symbol (QFN-12, provisional pinout)
+kicad/           KiCad symbol (QFN-16, provisional pinout)
 ```
 
 ## Building and testing
@@ -118,7 +118,7 @@ Needs Icarus Verilog, Verilator, Python 3 and GCC for RISC-V
 (`riscv64-unknown-elf-gcc`; on Debian/Ubuntu the package
 `gcc-riscv64-unknown-elf`).
 
-## Pinout (provisional, QFN-12)
+## Pinout (provisional, QFN-16, 5 x 5 mm)
 
 | Pin | Name | Function |
 |---|---|---|
@@ -134,6 +134,7 @@ Needs Icarus Verilog, Verilator, Python 3 and GCC for RISC-V
 | 10 | MISO | SPI memory data in |
 | 11 | RESETN | reset, active low (external RC) |
 | 12 | CLK | optional external clock |
+| 13-16 | NC | not connected (reserved) |
 
 The KiCad symbol `kicad/angst_einfall.kicad_sym` (LS-AE10AQ, KiCad 9) has
-this pinout, with the exposed pad as pin 13.
+this pinout, with the exposed pad as pin 17.

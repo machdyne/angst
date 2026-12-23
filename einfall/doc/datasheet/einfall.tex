@@ -37,7 +37,7 @@
 \input{lslogo}
 \input{pinout}
 
-\newcommand{\docrev}{0.7}
+\newcommand{\docrev}{0.8}
 \newcommand{\docdate}{December 2026}
 \newcommand{\TBD}{\textcolor{lsgrey}{TBD}}
 \newcommand{\sig}[1]{\textsf{\textbf{#1}}}
@@ -107,7 +107,7 @@
   \item 64-bit timer with calibrated tick, always-on watchdog, CRC engine
   \item \textbf{Angst Zufall} true random number generator on the die
   \item Internal oscillator, trimmed and calibrated; optional external clock
-  \item Single 3.3\,V supply; QFN-12 (provisional)
+  \item Single 3.3\,V supply; QFN-16, 5\,$\times$\,5\,mm (provisional)
   \item Lone Dynamics Open License (LDOL): RTL to GDS with open tools
 \end{itemize}
 
@@ -182,6 +182,7 @@ addresses and bit positions may still change before the first silicon.
 10 & \sig{MISO} & In & SPI memory data in. \\
 11 & \sig{RESETN} & In & Reset, active low, Schmitt trigger. Connect an RC to \sig{VDD} (Section~\ref{sec:reset}). \\
 12 & \sig{CLK} & In & Optional external clock. Leave unconnected or tie to \sig{GND} when not used. \\
+13--16 & NC & -- & Not connected. Leave unconnected (reserved). \\
 EP & \sig{GND} & Power & Exposed pad, ground. \\
 \bottomrule
 \end{tabularx}
@@ -1081,7 +1082,7 @@ decayed memory is detected and reported rather than executed.
 \toprule
 \textbf{Package} & \textbf{Body} & \textbf{Pitch} & \textbf{Outline} \\
 \midrule
-QFN-12 & 3\,$\times$\,3\,mm & 0.5\,mm & JEDEC MO-220 (variant \TBD); exposed pad to GND \\
+QFN-16 & 5\,$\times$\,5\,mm & 0.8\,mm & JEDEC MO-220 (variant \TBD); exposed pad to GND; die 1.94\,$\times$\,2.53\,mm \\
 \bottomrule
 \end{tabularx}
 \end{center}
@@ -1094,14 +1095,14 @@ pad as pin 13).
 \toprule
 \textbf{Part number} & \textbf{Package} & \textbf{Status} \\
 \midrule
-LS-AE10AQ & QFN-12, revision A & in design \\
+LS-AE10AQ & QFN-16, revision A & in design \\
 LS-AE10-45F & gateware for ECP5 LFE5U-45F (Part II) & in design \\
 \bottomrule
 \end{tabular}
 \end{center}
 All part numbers are preliminary. They read LS-AE\,\emph{model}\,\emph{revision}\,\emph{package}:
 AE stands for Angst Einfall, model 10 is the device described here, the
-revision letter matches \reg{SYS.REV} (A\,=\,1), Q = QFN-12.
+revision letter matches \reg{SYS.REV} (A\,=\,1), Q = QFN-16.
 
 % =====================================================================
 \newpage
@@ -1156,6 +1157,7 @@ activity, and goes dark while Einfall sleeps.
 \textbf{Rev.} & \textbf{Date} & \textbf{Changes} \\
 \midrule
 0.7 & December 2026 & First public draft. Address space and interrupt bit reserved for an Angst Rasterfall fabric. \\
+0.8 & December 2026 & Package QFN-16, 5\,$\times$\,5\,mm (the die does not fit a 3\,$\times$\,3\,mm QFN-12); pins 1--12 unchanged, 13--16 not connected. \\
 \bottomrule
 \end{tabularx}
 \end{center}
