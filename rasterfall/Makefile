@@ -20,7 +20,10 @@ DESIGNS = counter comb lfsr
 ALLDESIGNS = $(DESIGNS) blink
 B       = build
 CELLS  ?= std
-PRIMS   = rtl/prims/rf_prims.v rtl/prims/rfc_models.v $(B)/rtl/rasterfall_tiles_$(CELLS).v
+# RAM block: behavioural (default) or the GF180MCU wrapper (asic/rf_ram_gf180.v + sim model)
+RAM     ?= rtl/prims/rf_ram.v
+IVFLAGS ?=
+PRIMS   = rtl/prims/rf_prims.v $(RAM) rtl/prims/rfc_models.v $(B)/rtl/rasterfall_tiles_$(CELLS).v
 GEN     = gen/arch.py gen/rasterfall_gen.py
 CYCLES  = 3000
 DEPTH   = 30
@@ -67,7 +70,7 @@ test-cells: rtl
 test-cfg: $(foreach g,$(GEOMS),$(B)/rtl/rasterfall_fabric_$(g).v)
 	@for g in $(GEOMS); do \
 	  set -- `python3 -c "import sys;sys.path.insert(0,'gen');import arch;a=arch.by_name('$$g');print('0x%08X'%a.geometry_word(),a.ram_blocks,len(a.io_order()))"`; \
-	  iverilog -g2005 -DFABRIC=rasterfall_fabric_$$g -DMASKS=\"$(B)/rtl/masks_$$g.hex\" -DGEOM=32\'h$${1#0x} -DNRAM=$$2 -DNIO=$$3 \
+	  iverilog -g2005 $(IVFLAGS) -DFABRIC=rasterfall_fabric_$$g -DMASKS=\"$(B)/rtl/masks_$$g.hex\" -DGEOM=32\'h$${1#0x} -DNRAM=$$2 -DNIO=$$3 \
 	    -o $(B)/tb_cfg_$$g sim/tb_cfg.v $(PRIMS) $(B)/rtl/rasterfall_core_$$g.v $(B)/rtl/rasterfall_fabric_$$g.v || exit 1; \
 	  vvp -n $(B)/tb_cfg_$$g | grep -E "PASS|FAIL"; done
 
@@ -84,7 +87,7 @@ $(B)/designs/%_r4x4.bin: $(B)/designs/%.json tools/rf_pnr.py $(GEN)
 test-designs: rtl $(foreach d,$(DESIGNS),$(B)/designs/$(d)_full.bin)
 	@for d in $(DESIGNS); do p=$(B)/designs/$${d}_full; \
 	  python3 tools/rf_mktb.py $$p $(CYCLES) > $$p.tb.v && \
-	  iverilog -g2005 -o $$p.vvp $$p.tb.v sim/designs/$$d.v $(PRIMS) $(B)/rtl/rasterfall_core_full.v $(B)/rtl/rasterfall_fabric_full.v && \
+	  iverilog -g2005 $(IVFLAGS) -o $$p.vvp $$p.tb.v sim/designs/$$d.v $(PRIMS) $(B)/rtl/rasterfall_core_full.v $(B)/rtl/rasterfall_fabric_full.v && \
 	  vvp -n $$p.vvp | grep -E "PASS|FAIL" || exit 1; \
 	  CELLS=$(CELLS) tools/rf_equiv.sh sim/designs/$$d.v $$d full $$p $(DEPTH) || { echo "EQUIV $$d FAILED"; exit 1; }; done
 
@@ -146,3 +149,17 @@ ASIC_CELLS ?= std
 asic-tile: rtl
 	DROUTE=$(DROUTE) asic/run_tile.sh $(KIND) $(UTIL) $(ASIC_CELLS)
 .PHONY: asic-tile
+
+# configuration-port test with the GF180MCU RAM wrapper (byte-wide macro,
+# cfg_busy / cfg_ready protocol) instead of the behavioural RAM
+test-cfg-asic:
+	$(MAKE) --no-print-directory test-cfg RAM="asic/rf_ram_gf180.v asic/sim/sram512x8_model.v"
+.PHONY: test-cfg-asic
+
+# custom cells with latch configuration rows from GF180MCU standard cells
+# (asic/rfc_cfgrow_latch.v), behavioural RAM: configuration and design tests
+LATCH_ROWS = CELLS=custom IVFLAGS=-DRF_LATCH_ROWS \
+	RAM="rtl/prims/rf_ram.v asic/rfc_cfgrow_latch.v asic/sim/gf180_cells_model.v"
+test-latch:
+	$(MAKE) --no-print-directory test-cfg test-designs $(LATCH_ROWS)
+.PHONY: test-latch

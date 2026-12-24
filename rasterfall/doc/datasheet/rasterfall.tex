@@ -365,8 +365,12 @@ CLK & GCLK0 or GCLK1, either polarity (configuration) \\
 Initial contents are part of the configuration: the RAM is mapped into the
 configuration address space (Section~\ref{sec:cfgmap}) and is loaded, and
 can be read back, through the configuration port. While the configuration
-port accesses a RAM, its user port is disabled. DO during a write cycle
-and the read latency of the macro are \TBD.
+port accesses a RAM, its user port is disabled. DO holds its value during
+a write cycle. On GF180MCU each block is one 512\,$\times$\,8 SRAM macro,
+so a configuration word takes several clocks: a write 4 (one per byte), a
+read 5. The configuration port shows this through \texttt{cfg\_ready}
+and \texttt{cfg\_rvalid} (Section~\ref{sec:cfgport}); in the FPGA
+emulation a RAM word takes one clock like any other word.
 
 % =====================================================================
 \section{I/O tiles}
@@ -466,8 +470,8 @@ clock domain of \texttt{cfg\_clk}:
 \texttt{cfg\_addr[15:0]} & word address \\
 \texttt{cfg\_we}, \texttt{cfg\_wdata[31:0]} & write request and data \\
 \texttt{cfg\_re} & read request \\
-\texttt{cfg\_ready} & a request is accepted on a clock edge where it and \texttt{cfg\_ready} are 1 \\
-\texttt{cfg\_rvalid}, \texttt{cfg\_rdata[31:0]} & read data, valid while \texttt{cfg\_rvalid} is 1 (fixed latency, 2 clocks in v0) \\
+\texttt{cfg\_ready} & a request is accepted on a clock edge where it and \texttt{cfg\_ready} are 1; 0 in the clock after a tile write (recovery) and while a RAM block is busy with a configuration access \\
+\texttt{cfg\_rvalid}, \texttt{cfg\_rdata[31:0]} & read data, valid while \texttt{cfg\_rvalid} is 1: 2 clocks after the request for tile and register words; for RAM words when the block is done (up to 6 clocks on GF180MCU). Masters must wait for \texttt{cfg\_rvalid}, not count clocks \\
 \texttt{clk\_int} & internal clock source for GCLK0/1 \\
 \texttt{enabled} & \reg{CONTROL.ENABLE} as seen by the fabric \\
 \bottomrule
@@ -722,6 +726,19 @@ The two are proven equivalent, tile kind by tile kind, signal by signal
 (Section~\ref{sec:verif}). The choice is made per die and is not visible to
 designs or tools.
 
+\textbf{Latch rows from standard cells.} Until our own bit cells exist, a
+custom configuration row can be built from GF180MCU standard cells: one
+latch per implemented bit (43.9\,µm$^2$, against 63.7\,µm$^2$ for a
+flip-flop, which also needs a hold multiplexer for its write enable), the
+row's word line gated to the low half of the configuration clock. The
+configuration port supports this by registering every tile write and
+inserting one recovery clock after it (Section~\ref{sec:cfgport}), so the
+data cannot change while a row is open. A logic tile then takes
+86,800\,µm$^2$ of cells instead of 105,600\,µm$^2$ (\,$-$18\,\%); the
+whole fabric fits 3.25\,$\times$\,3.15\,mm instead of
+3.4\,$\times$\,3.3\,mm, leaving about 2.8\,mm$^2$ of the 1\,$\times$\,1
+core.
+
 \subsection{Verification}
 \label{sec:verif}
 Every test design goes through the whole flow: synthesis, place and route,
@@ -857,7 +874,9 @@ commands \texttt{P} and \texttt{?}, beacon. \\
 changes); std and custom cell options; equivalence proof between them. \\
 0.5 & December 2026 & Pinout on the wafer.space 1\,$\times$\,1 COB module
 (LS-AR10AC); package proposal QFN-56 8\,$\times$\,8\,mm; first GF180MCU
-place-and-route results. \\
+place-and-route results; configuration port \texttt{cfg\_ready} /
+\texttt{cfg\_rvalid} follow the RAM (byte-wide SRAM macro); tile writes
+registered with a recovery clock; latch rows from standard cells. \\
 \bottomrule
 \end{tabularx}
 \end{center}

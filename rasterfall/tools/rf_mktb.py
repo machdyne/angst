@@ -56,9 +56,11 @@ def main():
                 w("\talways @(*) pin[%d] = r_%s%s;" % (io, base, "" if idx is None else "[%d]" % idx))
     w("\tinteger errors = 0, n, fd, r, k; reg [15:0] fa; reg [31:0] fdat, got;")
     w("""\ttask wr(input [15:0] a, input [31:0] d); begin
-\t\t@(negedge cclk); addr = a; wdata = d; we = 1; @(negedge cclk); we = 0; end endtask
+\t\t@(negedge cclk); while (!ready) @(negedge cclk);
+\t\taddr = a; wdata = d; we = 1; @(negedge cclk); we = 0; end endtask
 \ttask rd(input [15:0] a, output [31:0] d); begin
-\t\t@(negedge cclk); addr = a; re = 1; @(negedge cclk); re = 0;
+\t\t@(negedge cclk); while (!ready) @(negedge cclk);
+\t\taddr = a; re = 1; @(negedge cclk); re = 0;
 \t\t@(posedge cclk); #1; while (!rvalid) begin @(posedge cclk); #1; end d = rdata; end endtask""")
     # compare task
     w("\ttask check; begin")

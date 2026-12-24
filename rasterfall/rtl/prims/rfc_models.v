@@ -8,6 +8,7 @@
 
 `default_nettype none
 
+`ifndef RF_LATCH_ROWS   // asic/rfc_cfgrow_latch.v replaces this row on GF180MCU
 // Configuration bit cells, one row of 32 sharing a write word line wl and a
 // read word line rl. Each bit is a static latch (two cross-coupled
 // inverters) written through a transmission gate while wl is high, and read
@@ -33,6 +34,8 @@ module rfc_cfgrow #(
 	assign q = bits & MASK;
 	assign rbl = rl ? q : 32'd0;
 endmodule
+`endif
+
 
 // Routing multiplexer: the select field is decoded to one transmission gate
 // per input; a buffer at the output restores the level. in[0] is selected by

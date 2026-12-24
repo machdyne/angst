@@ -20,7 +20,7 @@ KINDS=${KINDS:-$(grep -o "^module rf_tile_[a-z_]*" $B/rtl/rasterfall_tiles_std.v
 fail=0
 for k in $KINDS; do
 	cat > $B/cells_equiv_$k.ys <<YS
-read_verilog -DRF_FORMAL $D/rtl/prims/rf_prims.v $D/rtl/prims/rfc_models.v
+read_verilog -DRF_FORMAL $D/rtl/prims/rf_prims.v $D/rtl/prims/rf_ram.v $D/rtl/prims/rfc_models.v
 # the RAM block is the same cell in both versions: compared as a black box
 blackbox rf_ram
 read_verilog $B/rtl/rasterfall_tiles_std.v

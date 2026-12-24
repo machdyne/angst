@@ -16,11 +16,20 @@ export RF_TLEF=$SC/techlef/gf180mcu_fd_sc_mcu7t5v0__nom.tlef
 export RF_LEF=$SC/lef/gf180mcu_fd_sc_mcu7t5v0.lef
 OUT=$TOP/build/asic/${KIND}_${CELLS}_u${UTIL}; mkdir -p "$OUT"
 export RF_OUT=$OUT RF_TOP=rf_tile_$KIND RF_UTIL=$UTIL
+# cells: std (flip-flop config), custom (behavioural custom-cell models),
+# latch (custom tiles with asic/rfc_cfgrow_latch.v: latch config rows)
+if [ "$CELLS" = latch ]; then
+	READ_CELLS="read_liberty -lib $RF_LIB
+read_verilog -DRF_LATCH_ROWS $TOP/rtl/prims/rf_prims.v $TOP/rtl/prims/rf_ram.v $TOP/rtl/prims/rfc_models.v $HERE/rfc_cfgrow_latch.v
+read_verilog $TOP/build/rtl/rasterfall_tiles_custom.v"
+else
+	READ_CELLS="read_verilog $TOP/rtl/prims/rf_prims.v $TOP/rtl/prims/rf_ram.v $TOP/rtl/prims/rfc_models.v
+read_verilog $TOP/build/rtl/rasterfall_tiles_$CELLS.v"
+fi
 NET=$TOP/build/asic/${KIND}_${CELLS}.v
 if [ ! -f "$NET" ]; then
 ${YOSYS:-yosys} -q -l "$TOP/build/asic/${KIND}_${CELLS}_syn.log" -p "
-read_verilog $TOP/rtl/prims/rf_prims.v $TOP/rtl/prims/rfc_models.v
-read_verilog $TOP/build/rtl/rasterfall_tiles_$CELLS.v
+$READ_CELLS
 hierarchy -top rf_tile_$KIND; blackbox rf_ram
 synth -flatten -top rf_tile_$KIND
 dfflibmap -liberty $RF_LIB

@@ -10,7 +10,7 @@ SRC=$1; TOP=$2; G=$3; P=$4; DEPTH=${5:-30}
 D=$(dirname "$0")/..
 python3 $D/tools/rf_mkbaked.py $P > $P.baked.v
 cat > $P.equiv.ys <<YS
-read_verilog -DRF_FORMAL $D/rtl/prims/rf_prims.v $D/rtl/prims/rfc_models.v $D/build/rtl/rasterfall_tiles_${CELLS:-std}.v $D/build/rtl/rasterfall_core_$G.v $P.baked.v
+read_verilog -DRF_FORMAL $D/rtl/prims/rf_prims.v $D/rtl/prims/rf_ram.v $D/rtl/prims/rfc_models.v $D/build/rtl/rasterfall_tiles_${CELLS:-std}.v $D/build/rtl/rasterfall_core_$G.v $P.baked.v
 read_verilog $SRC
 hierarchy -check
 proc

@@ -102,7 +102,8 @@ def gen_tile(t, cells):
                   "\toutput wire gclk0_out", "\toutput wire gclk1_out"]
     elif k == "ram_lo":
         ports += ["\tinput wire ramcfg", "\tinput wire ram_cfg_we", "\tinput wire [6:0] ram_cfg_addr",
-                  "\tinput wire [31:0] ram_cfg_wdata", "\toutput wire [31:0] ram_cfg_rdata",
+                  "\tinput wire [31:0] ram_cfg_wdata", "\tinput wire ram_cfg_re",
+                  "\toutput wire [31:0] ram_cfg_rdata", "\toutput wire ram_cfg_busy",
                   "\tinput wire [7:0] hi_di", "\tinput wire hi_en", "\toutput wire [3:0] do_hi"]
     elif k == "ram_hi":
         ports += ["\toutput wire [7:0] di_out", "\toutput wire en_out", "\tinput wire [3:0] do_in"]
@@ -191,7 +192,8 @@ def gen_tile(t, cells):
         addr = ", ".join("n_addr%d" % i for i in range(8, -1, -1))
         w("\trf_ram ram (.clk(ramcfg ? cfg_clk : rclk), .en(hi_en & enable), .we(n_we), .addr({%s}), "
           ".di(hi_di), .dout(dout), .ramcfg(ramcfg), .cfg_we(ram_cfg_we), .cfg_addr(ram_cfg_addr), "
-          ".cfg_wdata(ram_cfg_wdata), .cfg_rdata(ram_cfg_rdata));" % addr)
+          ".cfg_wdata(ram_cfg_wdata), .cfg_re(ram_cfg_re), .cfg_rdata(ram_cfg_rdata), "
+          ".cfg_busy(ram_cfg_busy));" % addr)
     elif k == "ram_hi":
         w("\tassign di_out = {%s};" % ", ".join("n_di%d" % i for i in range(7, -1, -1)))
         w("\tassign en_out = n_en;")
@@ -233,6 +235,7 @@ def gen_core(a, g):
 \tinput wire enable,
 \tinput wire ramcfg,""")
     w("\tinput wire [%d:0] ram_cfg_we,\n\tinput wire [6:0] ram_cfg_addr,\n\tinput wire [31:0] ram_cfg_wdata," % (nb - 1))
+    w("\tinput wire [%d:0] ram_cfg_re,\n\toutput wire [%d:0] ram_cfg_busy," % (nb - 1, nb - 1))
     w("\toutput wire [%d:0] ram_cfg_rdata,\n\tinput wire clk_int," % (nb * 32 - 1))
     w("\tinput wire [%d:0] pad_in,\n\toutput wire [%d:0] pad_out,\n\toutput wire [%d:0] pad_oe," % (nio - 1, nio - 1, nio - 1))
     w("\toutput wire [%d:0] pad_pu,\n\toutput wire [%d:0] pad_st\n);" % (nio - 1, nio - 1))
@@ -245,7 +248,7 @@ def gen_core(a, g):
     for n in sorted(wires):
         w("\twire %s;" % n)
     if a.ram_blocks == 0:
-        w("\tassign ram_cfg_rdata = 32'd0;")
+        w("\tassign ram_cfg_rdata = 32'd0;\n\tassign ram_cfg_busy = 1'b0;")
     for t in tiles:
         w("\twire [31:0] rd_%s;" % t.name)
     for t in tiles:
@@ -277,7 +280,8 @@ def gen_core(a, g):
             b = (y - 1) // 2
             w("\twire [7:0] ram%d_di; wire ram%d_en; wire [3:0] ram%d_dohi;" % (b, b, b))
             conn += [".ramcfg(ramcfg)", ".ram_cfg_we(ram_cfg_we[%d])" % b, ".ram_cfg_addr(ram_cfg_addr)",
-                     ".ram_cfg_wdata(ram_cfg_wdata)", ".ram_cfg_rdata(ram_cfg_rdata[%d +: 32])" % (b * 32),
+                     ".ram_cfg_wdata(ram_cfg_wdata)", ".ram_cfg_re(ram_cfg_re[%d])" % b,
+                     ".ram_cfg_busy(ram_cfg_busy[%d])" % b, ".ram_cfg_rdata(ram_cfg_rdata[%d +: 32])" % (b * 32),
                      ".hi_di(ram%d_di)" % b, ".hi_en(ram%d_en)" % b, ".do_hi(ram%d_dohi)" % b]
         elif t.kind == "ram_hi":
             b = (y - 2) // 2
@@ -318,19 +322,41 @@ def gen_fabric(a, g):
       (nio - 1, nio - 1))
     w("\tlocalparam [31:0] ID = 32'h%08X;" % A.ID_WORD)
     w("\tlocalparam [31:0] GEOMETRY = 32'h%08X;" % a.geometry_word())
-    w("""\tassign cfg_ready = 1'b1;
-\treg [2:0] control;   // [0] ENABLE, [1] GSR, [2] RAMCFG
+    w("""\treg [2:0] control;   // [0] ENABLE, [1] GSR, [2] RAMCFG
 \treg [1:0] en_d;
 \tassign enabled = control[0];
 \twire ram_sel = cfg_addr[15:9] == 7'b0001000;
+""")
+    w("\twire [%d:0] ram_cfg_busy;" % (nb - 1))
+    w("""\twire ram_busy = |ram_cfg_busy;
+\t// Tile configuration writes go through a request register (wr_r, wa_r,
+\t// wd_r): the tiles see a write one clock after it was accepted, with
+\t// address and data stable for that whole clock (latch rows open their
+\t// word line in its low phase). The clock after an accepted write is a
+\t// recovery clock (cfg_ready = 0), so wd_r cannot change while a row is
+\t// open. Requests also wait while a RAM block is busy.
+\treg wr_r;
+\treg [15:0] wa_r;
+\treg [31:0] wd_r;
+\tassign cfg_ready = ~ram_busy & ~wr_r;
+\twire we_a = cfg_we & cfg_ready;
+\twire re_a = cfg_re & cfg_ready;
 
 \talways @(posedge cfg_clk or negedge cfg_rst_n)
 \t\tif (!cfg_rst_n) begin
 \t\t\tcontrol <= 3'd0;
 \t\t\ten_d <= 2'd0;
+\t\t\twr_r <= 1'b0;
+\t\t\twa_r <= 16'd0;
+\t\t\twd_r <= 32'd0;
 \t\tend else begin
 \t\t\ten_d <= {en_d[0], control[0]};
-\t\t\tif (cfg_we && cfg_addr == 16'h7F02)
+\t\t\twr_r <= we_a & (cfg_addr[15:12] == 4'h0);
+\t\t\tif (we_a) begin
+\t\t\t\twa_r <= cfg_addr;
+\t\t\t\twd_r <= cfg_wdata;
+\t\t\tend
+\t\t\tif (we_a && cfg_addr == 16'h7F02)
 \t\t\t\tcontrol <= cfg_wdata[2:0];
 \t\tend
 
@@ -357,23 +383,25 @@ def gen_fabric(a, g):
 \t\t\tr_addr <= 16'd0;
 \t\t\tcfg_rdata <= 32'd0;
 \t\tend else begin
-\t\t\tr_pend <= cfg_re;
-\t\t\tif (cfg_re)
+\t\t\t// a read waits while a RAM block is busy with it
+\t\t\tr_pend <= re_a | (r_pend & ram_busy);
+\t\t\tif (re_a)
 \t\t\t\tr_addr <= cfg_addr;
-\t\t\tcfg_rvalid <= r_pend;
-\t\t\tif (r_pend)
+\t\t\tcfg_rvalid <= r_pend & ~ram_busy;
+\t\t\tif (r_pend & ~ram_busy)
 \t\t\t\tcfg_rdata <= rd;
 \t\tend
 """)
-    w("\twire [%d:0] ram_cfg_we;" % (nb - 1))
+    w("\twire [%d:0] ram_cfg_we, ram_cfg_re;" % (nb - 1))
     for b in range(nb):
-        w("\tassign ram_cfg_we[%d] = cfg_we && ram_sel && control[2] && cfg_addr[8:7] == 2'd%d;" % (b, b))
+        w("\tassign ram_cfg_we[%d] = we_a && ram_sel && control[2] && cfg_addr[8:7] == 2'd%d;" % (b, b))
+        w("\tassign ram_cfg_re[%d] = re_a && ram_sel && control[2] && cfg_addr[8:7] == 2'd%d;" % (b, b))
     w("""
 \trasterfall_core_%s core (
 \t\t.cfg_clk(cfg_clk),
-\t\t.cfg_we(cfg_we),
-\t\t.cfg_addr(cfg_addr),
-\t\t.cfg_wdata(cfg_wdata),
+\t\t.cfg_we(wr_r),
+\t\t.cfg_addr(wa_r),
+\t\t.cfg_wdata(wd_r),
 \t\t.cfg_raddr(r_addr),
 \t\t.cfg_rdata(tile_rd),
 \t\t.gsr(~en_d[1] | control[1]),
@@ -382,6 +410,8 @@ def gen_fabric(a, g):
 \t\t.ram_cfg_we(ram_cfg_we),
 \t\t.ram_cfg_addr(cfg_addr[6:0]),
 \t\t.ram_cfg_wdata(cfg_wdata),
+\t\t.ram_cfg_re(ram_cfg_re),
+\t\t.ram_cfg_busy(ram_cfg_busy),
 \t\t.ram_cfg_rdata(ram_cfg_rdata),
 \t\t.clk_int(clk_int),
 \t\t.pad_in(pad_in),

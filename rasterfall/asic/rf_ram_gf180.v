@@ -2,15 +2,19 @@
 // Angst is released under the LDOL; see LICENSE.md.
 //
 // rf_ram for GF180MCU: one gf180mcu_fd_ip_sram__sram512x8m8wm1 per block.
-// Same ports as rf_ram (rtl/prims/rf_prims.v); read with -overwrite.
+// Same ports and protocol as rtl/prims/rf_ram.v; use it instead of that
+// file (Makefile RAM=..., asic/syn_fabric.ys.in).
 //
 // User port: 512 x 8, one macro access per clock, as rf_ram.
-// Config view (128 x 32): the macro is 8 bits wide, so a word is written
-// as four byte writes (cfg_we latches the word, then 4 clocks) and read by
-// scanning the 4 bytes of cfg_addr continuously (valid ~5 clocks after
-// cfg_addr settles). TRIAL: the fabric's cfg_ready / readback latency do
-// not yet account for this; the loader must space RAM accesses by >= 5
-// cfg clocks. busy is kept internal.
+// Configuration view (128 x 32): the macro is 8 bits wide, so
+//   cfg_we: the word is latched and written as bytes 0..3 in the next
+//           4 clocks (cfg_busy = 1 during them);
+//   cfg_re: bytes 0..3 of the word are read in the next 5 clocks
+//           (address phase + data phase overlap); cfg_rdata holds the word
+//           from the first clock with cfg_busy = 0.
+// The fabric holds cfg_ready low while cfg_busy is 1.
+
+`default_nettype none
 
 module rf_ram (
 	input wire clk,
@@ -24,21 +28,25 @@ module rf_ram (
 	input wire cfg_we,
 	input wire [6:0] cfg_addr,
 	input wire [31:0] cfg_wdata,
-	output wire [31:0] cfg_rdata
+	input wire cfg_re,
+	output wire [31:0] cfg_rdata,
+	output wire cfg_busy
 );
+	// sequencer: op 0 idle, 1 write, 2 read; step = byte index (read: 0..4)
+	reg [1:0] op;
+	reg [2:0] step;
+	reg [6:0] word;
 	reg [31:0] wbuf;
-	reg [6:0] waddr;
-	reg [2:0] wcnt;		// 4 = idle
-	reg [1:0] rcnt, rcnt_d;
-	reg rv;
-	reg [31:0] shadow;
-	wire busy = ~wcnt[2];
+	reg [31:0] rbuf;
 
-	wire [1:0] bsel = busy ? wcnt[1:0] : rcnt;
-	wire [8:0] a = ramcfg ? {busy ? waddr : cfg_addr, bsel} : addr;
-	wire [7:0] d = ramcfg ? wbuf[{wcnt[1:0], 3'd0} +: 8] : di;
-	wire w = ramcfg ? busy : (en & we);
-	wire c = ramcfg ? 1'b1 : en;
+	assign cfg_busy = op != 2'd0;
+
+	wire seq_w = op == 2'd1;
+	wire seq_r = op == 2'd2 && step < 3'd4;
+	wire [8:0] a = ramcfg ? {word, step[1:0]} : addr;
+	wire [7:0] d = ramcfg ? wbuf[{step[1:0], 3'd0} +: 8] : di;
+	wire w = ramcfg ? seq_w : (en & we);
+	wire c = ramcfg ? (seq_w | seq_r) : en;
 	wire [7:0] q;
 
 	gf180mcu_fd_ip_sram__sram512x8m8wm1 mem (
@@ -48,19 +56,32 @@ module rf_ram (
 
 	always @(posedge clk) begin
 		if (!ramcfg) begin
-			wcnt <= 3'd4; rv <= 1'b0;
-		end else if (cfg_we && !busy) begin
-			wbuf <= cfg_wdata; waddr <= cfg_addr; wcnt <= 3'd0; rv <= 1'b0;
-		end else if (busy) begin
-			wcnt <= wcnt + 3'd1; rv <= 1'b0;
-		end else begin
-			rcnt <= rcnt + 2'd1; rcnt_d <= rcnt; rv <= 1'b1;
-		end
-		if (rv) shadow[{rcnt_d, 3'd0} +: 8] <= q;
+			op <= 2'd0;
+		end else case (op)
+			2'd0: begin
+				step <= 3'd0;
+				word <= cfg_addr;
+				wbuf <= cfg_wdata;
+				if (cfg_we) op <= 2'd1;
+				else if (cfg_re) op <= 2'd2;
+			end
+			2'd1: begin
+				step <= step + 3'd1;
+				if (step == 3'd3) op <= 2'd0;
+			end
+			default: begin
+				// byte step-1 arrives while byte step is addressed
+				if (step != 3'd0) rbuf[{step[1:0] - 2'd1, 3'd0} +: 8] <= q;
+				step <= step + 3'd1;
+				if (step == 3'd4) op <= 2'd0;
+			end
+		endcase
 	end
 
 	assign dout = q;
-	assign cfg_rdata = shadow;
+	assign cfg_rdata = rbuf;
 
-	initial begin wcnt = 3'd4; rcnt = 2'd0; rcnt_d = 2'd0; rv = 1'b0; end
+	initial begin op = 2'd0; step = 3'd0; rbuf = 32'd0; end
 endmodule
+
+`default_nettype wire

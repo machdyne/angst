@@ -24,10 +24,13 @@ module tb_cfg;
 		pat = {a, ~a} ^ (seed * 32'h9E3779B1) ^ {a[7:0], a[15:8], a};
 	endfunction
 
+	// a request is accepted at the rising edge where cfg_ready is 1
 	task wr(input [15:0] a, input [31:0] d); begin
-		@(negedge clk); addr = a; wdata = d; we = 1; @(negedge clk); we = 0; end endtask
+		@(negedge clk); while (!ready) @(negedge clk);
+		addr = a; wdata = d; we = 1; @(negedge clk); we = 0; end endtask
 	task rd(input [15:0] a, output [31:0] d); begin
-		@(negedge clk); addr = a; re = 1; @(negedge clk); re = 0;
+		@(negedge clk); while (!ready) @(negedge clk);
+		addr = a; re = 1; @(negedge clk); re = 0;
 		@(posedge clk); #1; while (!rvalid) begin @(posedge clk); #1; end d = rdata; end endtask
 
 	initial begin

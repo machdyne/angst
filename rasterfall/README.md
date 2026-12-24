@@ -102,7 +102,11 @@ order; a per-tile floorplan will be needed for uniform timing.
 Tile runs: no power grid (30 % of routing tracks held back for it). The I/O and
 global tiles are pin-limited on their own and are budgeted from synthesis.
 Each RAM block maps to one `gf180mcu_fd_ip_sram__sram512x8m8wm1`
-(432 x 485 um); configuration then writes a word as four bytes.
+(432 x 485 um), wrapped by `asic/rf_ram_gf180.v`: a configuration word is
+written as four bytes and read in five clocks; the block holds
+`cfg_ready` low meanwhile (`rtl/prims/rf_ram.v` is the one-clock
+behavioural version). `make test-cfg-asic` runs the configuration test
+with the wrapper and a model of the macro (`asic/sim/`).
 
 ## Cell options
 
@@ -114,6 +118,19 @@ storage, in two implementations with the same bitstream:
 * `custom`: our own cells, rows of configuration bit cells read through bit
   lines and transmission-gate multiplexers (`rtl/prims/rfc_models.v`, models
   until the GF180MCU cells exist).
+
+On GF180MCU a custom row can already be built from standard cells:
+`asic/rfc_cfgrow_latch.v` (one latch per bit, word line gated to the low
+clock phase; the fabric registers tile writes and adds one recovery clock
+after each, so the row's data is stable while it is open). Logic tile
+86,800 um² of cells instead of 105,600 (-18 %), routed with 0 violations
+at 89 % density (`asic/run_tile.sh logic 70 latch`); `make test-latch`
+runs the configuration and design tests with it. Full fabric with latch
+rows (`ASIC_CELLS=latch asic/run_fabric.sh place 3250 3150`): 7.27 mm²
+std cells after buffering (8.09 with flip-flops), 3.25 x 3.15 mm block
+(core 10.09 mm²) at 79 %, global routing 0 overflow, configuration clock
+tree 1,221 sinks instead of 33,891. r4x4 with latch rows: 1.74 x 1.74 mm,
+fully routed, 0 violations, all 70,562 nets.
 
 `make test CELLS=custom` runs every test on the custom version;
 `make test-cells` proves both equivalent, tile kind by tile kind
