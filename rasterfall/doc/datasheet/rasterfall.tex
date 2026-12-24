@@ -171,7 +171,9 @@ density with global routing free of overflow, leaving about 1.9\,mm$^2$
 of the 1\,$\times$\,1 core for the configuration controller and pad
 ring connections. A quarter-size fabric (16 logic tiles, 2 RAM blocks)
 is fully routed with no design-rule violations; detailed routing of the
-full fabric (more memory than available so far) and timing are pending.
+full fabric (more memory than available so far) is pending. First
+switching characteristics from static timing analysis of a routed logic
+tile are in Section~\ref{sec:timing}.
 No silicon exists.
 Architecture numbers (channel widths, multiplexer sizes) are the values of
 the first implementation and will be revised by measurements on reference
@@ -770,7 +772,7 @@ User I/O voltage & 3.3\,V (target); 5\,V I/O \TBD \\
 LUT4 / flip-flops & 512 / 512 \\
 RAM & up to 4\,$\times$\,512\,$\times$\,8 bits (provisional) \\
 Global clocks & 2 \\
-Maximum clock frequency & \TBD \\
+Maximum clock frequency & about 35--70\,MHz for typical designs (preliminary, Section~\ref{sec:timing}) \\
 Configuration size & 33,832 bits (4.2\,KB) implemented; image 7.2\,KB + RAM \\
 Configuration time & under 10\,ms (estimate) \\
 Supply current & \TBD \\
@@ -778,6 +780,40 @@ Operating temperature & \TBD \\
 \bottomrule
 \end{tabularx}
 \end{center}
+
+\subsection{Switching characteristics (preliminary)}\label{sec:timing}
+Static timing analysis (OpenSTA) of one routed logic tile with latch
+configuration rows from GF180MCU 7-track standard cells, wire parasitics
+extracted from the routed layout, outputs loaded with the wire to the next
+tile (a single spans one tile, a quad four). Each value is measured with
+one real configuration of the tile, so only the multiplexer inputs that
+configuration selects are timed. Ideal clocks (no clock-tree skew). Corners:
+typical (25\,°C, 3.3\,V) and slow (125\,°C, 3.0\,V). Standard-cell
+values; our own cells are expected to be faster.
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}X r r@{}}
+\toprule
+\textbf{Path} & \textbf{Typical} & \textbf{Slow} \\
+\midrule
+Single wire, one hop: straight / turn & 1.8 / 2.5\,ns & 3.7 / 5.1\,ns \\
+Quad wire, one hop (four tiles) & 2.8\,ns & 5.5\,ns \\
+Single to quad / quad to single & 3.6 / 1.9\,ns & 7.2 / 3.8\,ns \\
+Wire $\rightarrow$ input multiplexer $\rightarrow$ LUT $\rightarrow$ wire (I0 / I3) & 8.7 / 6.9\,ns & 17.6 / 13.8\,ns \\
+Wire $\rightarrow$ LUT $\rightarrow$ flip-flop, including setup & 6.3\,ns & 12.9\,ns \\
+Clock $\rightarrow$ flip-flop $\rightarrow$ wire & 5.6\,ns & 11.2\,ns \\
+Flip-flop $\rightarrow$ LUT in the same tile $\rightarrow$ flip-flop & 7.9\,ns & 16.0\,ns \\
+Carry, 8 cells (one tile) & 6.3\,ns & 12.8\,ns \\
+Carry in $\rightarrow$ LUT (I3) $\rightarrow$ wire & 5.6\,ns & 11.0\,ns \\
+\bottomrule
+\end{tabularx}
+\end{center}
+Examples: logic within one tile runs at up to about 125\,MHz (typical) /
+60\,MHz (slow); a register-to-register path with one single-wire hop
+between tiles (clock to wire, hop, LUT and setup) takes about 14\,ns /
+28\,ns, i.e.\ about 70 / 35\,MHz. The largest parts of a LUT path are the
+27-input multiplexer in front of each LUT input (about 2\,ns typical) and
+the fan-out of each cell output to about 20 multiplexers in the tile.
+Script: \texttt{asic/sta\_tile.sh} with \texttt{asic/sta\_arcs.py}.
 
 \subsection*{Ordering information (provisional)}
 \begin{center}\small
@@ -876,7 +912,8 @@ changes); std and custom cell options; equivalence proof between them. \\
 (LS-AR10AC); package proposal QFN-56 8\,$\times$\,8\,mm; first GF180MCU
 place-and-route results; configuration port \texttt{cfg\_ready} /
 \texttt{cfg\_rvalid} follow the RAM (byte-wide SRAM macro); tile writes
-registered with a recovery clock; latch rows from standard cells. \\
+registered with a recovery clock; latch rows from standard cells;
+preliminary switching characteristics. \\
 \bottomrule
 \end{tabularx}
 \end{center}

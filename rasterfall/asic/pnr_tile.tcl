@@ -15,6 +15,12 @@ foreach c {cfg_clk gclk0 gclk1} {
   if {[llength [get_ports -quiet $c]]} { create_clock -name $c -period 20 [get_ports $c] }
 }
 set_max_fanout 10 [current_design]
+# tile outputs drive inter-tile wires: a single spans one tile, a quad four
+# (wire + next tile's input); sized by repair_design to this slew limit
+set_load 0.09 [get_ports -quiet {out_s* cout}]
+set_load 0.30 [get_ports -quiet {out_q*}]
+set_driving_cell -lib_cell ${sc}__buf_4 [get_ports -quiet {in_is* in_iq* cin}]
+set_max_transition 0.8 [get_ports -quiet {out_s* out_q* cout}]
 
 initialize_floorplan -utilization $env(RF_UTIL) -aspect_ratio 1 -core_space 2.24 -site GF018hv5v_mcu_sc7
 source $env(RF_PDKTRACKS)
@@ -27,6 +33,8 @@ set_wire_rc -signal -layer Metal2
 set_wire_rc -clock -layer Metal3
 estimate_parasitics -placement
 repair_design -max_wire_length 800
+# buffers land on top of placed cells: re-spread before legalizing
+global_placement -incremental -density [expr {min(0.97, $env(RF_UTIL)/100.0 + 0.25)}]
 detailed_placement
 check_placement -verbose
 

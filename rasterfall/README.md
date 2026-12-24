@@ -59,6 +59,20 @@ unconstrained.
 Not yet supported by the toolchain: carry-chain inference, RAM blocks
 (both are in the fabric RTL), timing analysis.
 
+## Timing (preliminary)
+
+`asic/sta_tile.sh build/asic/logic_latch_u70` (after `DROUTE=1
+asic/run_tile.sh logic 70 latch`) times a routed logic tile with extracted
+wire parasitics at the typical and slow corners. `asic/sta_arcs.py` builds
+one real configuration per path class from `gen/arch.py` and holds it on
+the configuration latches, so only the arcs that configuration enables are
+timed. Typical / slow: single hop 1.8 / 3.7 ns, quad hop (four tiles) 2.8
+/ 5.5 ns, wire -> LUT -> wire 8.7 / 17.6 ns, clock -> wire 5.6 / 11.2 ns,
+flip-flop -> LUT -> flip-flop in one tile 7.9 / 16.0 ns, 8-cell carry 6.3 /
+12.8 ns; typical designs about 35-70 MHz. The tile flow loads tile outputs
+with the inter-tile wires so they get proper drivers (+0.7 % area). Table
+in the datasheet, section "Switching characteristics".
+
 ## Package and COB module
 
 The first silicon would be tested on the wafer.space chip-on-board module
