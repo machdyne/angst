@@ -59,6 +59,7 @@ module einfall_sys #(
     reg  [63:0] mtime, mtimecmp;
     reg         msip;
     reg  [31:0] tickinc, tacc;
+    reg         tcy;                    // carry from the low half of tacc
     reg  [31:0] tleft;                  // sleep ticks left
     reg         tick;
     reg  [10:0] why_q;                  // result of the last SLEEP
@@ -95,7 +96,11 @@ module einfall_sys #(
     assign irq_soft  = msip;
 
     // ---------------- tick and mtime ----------------
-    wire [32:0] tsum = {1'b0, tacc} + {1'b0, tickinc};
+    // 32-bit phase accumulator in two 16-bit halves: the low half's carry
+    // enters the high half one clock later (ASIC timing). The tick rate is
+    // unchanged; a tick can come one clock late.
+    wire [16:0] tsum_lo = {1'b0, tacc[15:0]} + {1'b0, tickinc[15:0]};
+    wire [16:0] tsum_hi = {1'b0, tacc[31:16]} + {1'b0, tickinc[31:16]} + {16'd0, tcy};
 
     // ---------------- sleep ----------------
     wire [7:0]  wsrc   = irq_src & wake[7:0];
@@ -114,7 +119,7 @@ module einfall_sys #(
         if (!prst_n) begin
             ack <= 1'b0; why_q <= 11'd0; irq_en <= 8'd0; wake <= 9'd0; timeout <= 32'd0;
             lost <= 1'b0; mtime <= 64'd0; mtimecmp <= 64'hFFFF_FFFF_FFFF_FFFF; msip <= 1'b0;
-            tickinc <= 32'h0AAA_AAAB; tacc <= 32'd0; tleft <= 32'd0; tick <= 1'b0;
+            tickinc <= 32'h0AAA_AAAB; tacc <= 32'd0; tcy <= 1'b0; tleft <= 32'd0; tick <= 1'b0;
             clk_sel <= 1'b0; cpudiv <= 3'd0; rstcause_clr <= 6'd0;
             swreset <= 1'b0; sleeping <= 1'b0;
         end else begin
@@ -123,9 +128,13 @@ module einfall_sys #(
             swreset <= 1'b0;
 
             // time base
-            tacc <= tsum[31:0];
-            tick <= tsum[32];
-            if (tsum[32]) mtime <= mtime + 64'd1;
+            tacc <= {tsum_hi[15:0], tsum_lo[15:0]};
+            tcy  <= tsum_lo[16];
+            tick <= tsum_hi[16];
+            // mtime counts the registered tick (one clock after the
+            // carry): the 32-bit accumulator and the 64-bit increment are
+            // in separate cycles (ASIC timing)
+            if (tick) mtime <= mtime + 64'd1;
 
             // sleeping: wait for a wake event or the timeout
             if (sleeping) begin

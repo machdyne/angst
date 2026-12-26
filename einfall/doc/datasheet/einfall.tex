@@ -37,7 +37,7 @@
 \input{lslogo}
 \input{pinout}
 
-\newcommand{\docrev}{0.8}
+\newcommand{\docrev}{0.9}
 \newcommand{\docdate}{December 2026}
 \newcommand{\TBD}{\textcolor{lsgrey}{TBD}}
 \newcommand{\sig}[1]{\textsf{\textbf{#1}}}
@@ -107,7 +107,7 @@
   \item 64-bit timer with calibrated tick, always-on watchdog, CRC engine
   \item \textbf{Angst Zufall} true random number generator on the die
   \item Internal oscillator, trimmed and calibrated; optional external clock
-  \item Single 3.3\,V supply; QFN-16, 5\,$\times$\,5\,mm (provisional)
+  \item Single 3.3\,V supply; wafer.space COB module or QFN-16, 5\,$\times$\,5\,mm (provisional)
   \item Lone Dynamics Open License (LDOL): RTL to GDS with open tools
 \end{itemize}
 
@@ -190,6 +190,49 @@ EP & \sig{GND} & Power & Exposed pad, ground. \\
 
 Pins 1--6 are the six Sechs contacts in Sechs order (A, B, C, D, GND,
 3V3), so a Sechs module can route them straight to its connector.
+
+\subsection{wafer.space COB module}
+\label{sec:cob}
+The first parts are packaged as wafer.space chip-on-board (COB) modules:
+the die is wire-bonded to a small 0.5\,$\times$\,0.5 module PCB using the
+wafer.space default padframe, and the module carries a 70-pin 0.4\,mm
+mezzanine connector (HCTL HC-PBB40C-70DP-0.4V-02) on its underside. A
+carrier board takes the mating receptacle. Einfall uses the dedicated
+\texttt{clk} and \texttt{rst\_n} pads and the first eight
+bidirectional pads, all next to connector pin 1. Pin numbers below are
+connector pins; pad names are the wafer.space padframe names.
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}l l l X@{}}
+\toprule
+\textbf{Connector pin} & \textbf{Pad} & \textbf{Name} & \textbf{Notes} \\
+\midrule
+6  & \texttt{bidir\_0} & \sig{A}      & Sechs A (SCL). \\
+5  & \texttt{bidir\_1} & \sig{B}      & Sechs B (SDA). \\
+4  & \texttt{bidir\_2} & \sig{C}      & GPIO / UART RX. \\
+3  & \texttt{bidir\_3} & \sig{D}      & GPIO / UART TX. \\
+2  & \texttt{bidir\_4} & \sig{MCS}    & SPI memory chip select. \\
+1  & \texttt{bidir\_5} & \sig{MSCK}   & SPI memory clock. \\
+70 & \texttt{bidir\_6} & \sig{MOSI}   & SPI memory data out. \\
+69 & \texttt{bidir\_7} & \sig{MISO}   & SPI memory data in. \\
+7  & \texttt{rst\_n}   & \sig{RESETN} & Reset, active low. \\
+8  & \texttt{clk}      & \sig{CLK}    & Optional external clock. \\
+9, 11, 44, 46, 54 & VDD (I/O) & \sig{VDD} & 3.3\,V. Connect all. \\
+24 & VDD (core) & \sig{VDD} & 3.3\,V. \\
+10, 18, 25, 45, 53, 61, shell & GND & \sig{GND} & Ground. Connect all. \\
+12--17, 20--23, 26--31, 40--43, 47--52, 55--60, 63--68 & other pads & NC & Unused bidirectional, input and analog pads. Leave unconnected. \\
+19, 32--39, 62 & -- & NC & Not connected on the module. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+The module pin order puts the Sechs contacts on connector pins 6--3 with
+\sig{VDD} and \sig{GND} at pins 9--11, so a carrier board reaches a Sechs
+connector, the SPI memory and the reset RC without crossing traces.
+Decouple each \sig{VDD} pin group on the carrier with 100\,nF. Module
+outline, connector footprint and the matching KiCad symbol: wafer.space
+repository \texttt{chip-on-board-wire-bonded-pcbs}, Run~2 board
+\texttt{0p5x0p5-cob}.
 
 % =====================================================================
 \section{Specifications}
@@ -1083,11 +1126,12 @@ decayed memory is detected and reported rather than executed.
 \textbf{Package} & \textbf{Body} & \textbf{Pitch} & \textbf{Outline} \\
 \midrule
 QFN-16 & 5\,$\times$\,5\,mm & 0.8\,mm & JEDEC MO-220 (variant \TBD); exposed pad to GND; die 1.94\,$\times$\,2.53\,mm \\
+COB module & 0.5\,$\times$\,0.5 module & 0.4\,mm & wafer.space chip-on-board, 70-pin mezzanine connector (Section~\ref{sec:cob}) \\
 \bottomrule
 \end{tabularx}
 \end{center}
 KiCad symbol: \texttt{kicad/angst\_einfall.kicad\_sym} (LS-AE10AQ; exposed
-pad as pin 13).
+pad as pin 17). For the COB module use the wafer.space mezzanine symbol.
 
 \subsection*{Ordering information (provisional)}
 \begin{center}\small
@@ -1095,6 +1139,7 @@ pad as pin 13).
 \toprule
 \textbf{Part number} & \textbf{Package} & \textbf{Status} \\
 \midrule
+LS-AE10AC & wafer.space COB module, revision A & in design \\
 LS-AE10AQ & QFN-16, revision A & in design \\
 LS-AE10-45F & gateware for ECP5 LFE5U-45F (Part II) & in design \\
 \bottomrule
@@ -1102,7 +1147,7 @@ LS-AE10-45F & gateware for ECP5 LFE5U-45F (Part II) & in design \\
 \end{center}
 All part numbers are preliminary. They read LS-AE\,\emph{model}\,\emph{revision}\,\emph{package}:
 AE stands for Angst Einfall, model 10 is the device described here, the
-revision letter matches \reg{SYS.REV} (A\,=\,1), Q = QFN-16.
+revision letter matches \reg{SYS.REV} (A\,=\,1), C = COB module, Q = QFN-16.
 
 % =====================================================================
 \newpage
@@ -1158,6 +1203,7 @@ activity, and goes dark while Einfall sleeps.
 \midrule
 0.7 & December 2026 & First public draft. Address space and interrupt bit reserved for an Angst Rasterfall fabric. \\
 0.8 & December 2026 & Package QFN-16, 5\,$\times$\,5\,mm (the die does not fit a 3\,$\times$\,3\,mm QFN-12); pins 1--12 unchanged, 13--16 not connected. \\
+0.9 & December 2026 & wafer.space COB module pinout (LS-AE10AC). \\
 \bottomrule
 \end{tabularx}
 \end{center}

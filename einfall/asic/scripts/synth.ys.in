@@ -1,0 +1,24 @@
+# Copyright (c) 2026 Lone Dynamics Corporation. All rights reserved.
+# Angst is released under the LDOL; see LICENSE.md.
+#
+# Einfall ASIC synthesis (Yosys). @VAR@ placeholders are filled in by
+# asic/Makefile.
+
+read_liberty -lib @LIB@
+read_liberty -lib @SRAM_LIB@
+read_verilog -DSYNTHESIS @DEFS@ @SRC@
+chparam -set W @W@ einfall_asic
+hierarchy -check -top einfall_asic
+synth -top einfall_asic -flatten
+# async-reset flip-flops from the library (no scan flops: synth_exclude)
+dfflibmap -liberty @LIB@ @DONTUSE@
+opt_clean
+abc -liberty @LIB@ -D @PERIOD_PS@ @DONTUSE@
+opt_clean -purge
+hilomap -singleton -hicell @SCL@__tieh Z -locell @SCL@__tiel ZN
+setundef -zero
+splitnets -ports
+opt_clean -purge
+check -assert
+tee -o @B@/synth_stat.txt stat -liberty @LIB@ -liberty @SRAM_LIB@
+write_verilog -noattr -noexpr -nohex -nodec @B@/einfall_asic.syn.v

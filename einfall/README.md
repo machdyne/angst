@@ -44,14 +44,14 @@ auditable from RTL to GDS, not low cost.
   programming time; optional external clock; RESETN with an external RC.
 * **Optional:** a small eFuse block for an ID or key, separate from the
   rest of the design.
-* **Process:** GF180MCU, single 3.3 V supply; provisional package QFN-16 (5 x 5 mm).
+* **Process:** GF180MCU, single 3.3 V supply; first parts on a wafer.space COB module; provisional package QFN-16 (5 x 5 mm).
 * **Prototype:** ECP5 FPGA (first target: Machdyne Mozart ML1, LFE5U-45F).
 
 ## Status
 
 * **Nudel CPU:** RTL complete and passing its tests (below) at every
   datapath width.
-* **Draft datasheet** (`make datasheet`, revision 0.8): the specification
+* **Draft datasheet** (`make datasheet`, revision 0.9): the specification
   the SoC RTL is written against: pinout, address map, boot, Sechs
   interface, programming mode (hardware loader), SPI memory and image
   format, F-RAM read endurance, sleeping, all peripheral registers, ECP5
@@ -93,8 +93,11 @@ sim/soc/         SoC test bench, SPI F-RAM model, test programs
 fpga/            ECP5 gateware: block RAM F-RAM, Mozart ML1 top, pins (v1, v2),
                  test bench, hardware test program
 sim/arch/        model header and linker script for the RISC-V architecture tests
+asic/            GF180MCU trial: core block, SRAM macro wrapper, synthesis,
+                 place and route (OpenROAD)
 tools/           nudel_iss.py: reference model (instruction-set simulator);
-                 einfall_image.py: SPI memory image builder
+                 einfall_image.py: SPI memory image builder;
+                 einfall_drawdef.py: draws a placed layout
 doc/             block diagram, Nudel description
 doc/datasheet/   draft datasheet (LaTeX; logo from ../doc/latex/)
 kicad/           KiCad symbol (QFN-16, provisional pinout)
@@ -112,11 +115,35 @@ make sim-arch ARCH_TEST=<dir>   # plus riscv-arch-test (tag 3.9.1)
 make nudel-size YOSYS=yowasp-yosys
 make datasheet                  # build/angst-einfall-datasheet.pdf
 make diagram                    # block diagram PDF/PNG
+make -f asic/Makefile synth pnr # GF180MCU place and route (about 10 min)
 ```
 
 Needs Icarus Verilog, Verilator, Python 3 and GCC for RISC-V
 (`riscv64-unknown-elf-gcc`; on Debian/Ubuntu the package
 `gcc-riscv64-unknown-elf`).
+
+## ASIC trial (GF180MCU)
+
+`asic/` places and routes the Einfall core block in the core area of the
+wafer.space 0.5 x 0.5 slot (1052 x 1647 um = 1.73 mm²) with OpenROAD:
+GF180MCU 7-track cells at 3.3 V, the 2 KB SRAM as four
+`gf180mcu_fd_ip_sram__sram512x8m8wm1` macros (one per byte lane,
+`asic/rtl/einfall_sram_gf180.v`), Zufall's two ring oscillators, W = 1.
+`make -f asic/Makefile synth pnr` (needs `yowasp-yosys`, `openroad` and the
+PDK, see `../pdks/gf180mcu`).
+
+| | |
+|---|---|
+| Standard cells | 15,816 cells, 0.49 mm² (3,000 flip-flops) |
+| SRAM | 4 x 0.21 mm² = 0.84 mm² |
+| Core | 1.71 mm²; cells fill 56 % of the area left by the SRAM |
+| Routing | global route 15 % of the routing resources, 0 overflow; detailed route 0 DRC violations |
+| Timing (extracted parasitics) | 30 ns clock: +7.2 ns typical (f_max about 44 MHz), +15.8 ns fast; slow corner (125 °C, 3.0 V) about 22 MHz |
+
+![Einfall on GF180MCU](doc/asic/einfall_gf180.png)
+
+Not yet in the block: the trimmable system oscillator and its clock switch
+(CLK is a pin here), hold repair at the slow corner, the padframe.
 
 ## Pinout (provisional, QFN-16, 5 x 5 mm)
 
@@ -138,3 +165,29 @@ Needs Icarus Verilog, Verilator, Python 3 and GCC for RISC-V
 
 The KiCad symbol `kicad/angst_einfall.kicad_sym` (LS-AE10AQ, KiCad 9) has
 this pinout, with the exposed pad as pin 17.
+
+## Pinout (wafer.space COB module)
+
+The first parts are wire-bonded to a wafer.space 0.5 x 0.5 chip-on-board
+module (Run 2 board `0p5x0p5-cob` in the wafer.space
+`chip-on-board-wire-bonded-pcbs` repository) with a 70-pin 0.4 mm
+mezzanine connector. Pin numbers are connector pins.
+
+| Connector pin | Pad | Name |
+|---|---|---|
+| 6 | bidir_0 | A |
+| 5 | bidir_1 | B |
+| 4 | bidir_2 | C |
+| 3 | bidir_3 | D |
+| 2 | bidir_4 | MCS |
+| 1 | bidir_5 | MSCK |
+| 70 | bidir_6 | MOSI |
+| 69 | bidir_7 | MISO |
+| 7 | rst_n | RESETN |
+| 8 | clk | CLK |
+| 9, 11, 44, 46, 54 | VDD (I/O) | VDD, 3.3 V |
+| 24 | VDD (core) | VDD, 3.3 V |
+| 10, 18, 25, 45, 53, 61, shell | GND | GND |
+| all others | | NC |
+
+Use the wafer.space mezzanine symbol for carrier boards (part LS-AE10AC).
