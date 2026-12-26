@@ -123,11 +123,23 @@ def main():
     geometry, cfgcrc, recs = parse_image(open(a.image, "rb").read())
     if geometry != geom:
         sys.exit("image is for geometry 0x%08X" % geometry)
+    def ram(addr):
+        # RAM contents (0x1000-0x11FF) need CONTROL.RAMCFG = 1
+        return 0x1000 <= addr < 0x1200
+
     for addr, words in recs:
+        if ram(addr):
+            b.write(0x7F02, 4)
         b.burst(addr, words)
+        if ram(addr):
+            b.write(0x7F02, 0)
     readback = {}
     for addr, words in recs:
+        if ram(addr):
+            b.write(0x7F02, 4)
         got = b.dump(addr, len(words))
+        if ram(addr):
+            b.write(0x7F02, 0)
         for k, (w, g) in enumerate(zip(words, got)):
             if w != g:
                 sys.exit("readback mismatch at 0x%04X: 0x%08X != 0x%08X" % (addr + k, g, w))

@@ -14,7 +14,7 @@ set out $env(RF_OUT)
 foreach c {cfg_clk gclk0 gclk1} {
   if {[llength [get_ports -quiet $c]]} { create_clock -name $c -period 20 [get_ports $c] }
 }
-set_max_fanout 10 [current_design]
+set_max_fanout [expr {[info exists env(RF_FANOUT)] ? $env(RF_FANOUT) : 10}] [current_design]
 # tile outputs drive inter-tile wires: a single spans one tile, a quad four
 # (wire + next tile's input); sized by repair_design to this slew limit
 set_load 0.09 [get_ports -quiet {out_s* cout}]

@@ -2,12 +2,18 @@
 # hierarchy -top set by the caller; writes nothing.
 proc
 flatten
+# keep tri-state drivers (inout pins) as $tribuf cells
+tribuf
 synth -flatten -run coarse
+read_verilog -lib syn/rf_cells.v
+techmap -map syn/rf_arith.v
+memory_libmap -lib syn/rf_brams.txt
+techmap -map syn/rf_brams_map.v
+opt -fast
 synth -flatten -run fine:check -noabc
 dfflegalize -cell $_DFFE_PP_ 01 -cell $_DFFE_NP_ 01 -cell $_SDFFE_PP0P_ 01 -cell $_SDFFE_PP1P_ 01 -cell $_SDFFE_NP0P_ 01 -cell $_SDFFE_NP1P_ 01 -cell $_DFFE_PP0P_ 01 -cell $_DFFE_PP1P_ 01 -cell $_DFFE_NP0P_ 01 -cell $_DFFE_NP1P_ 01
 abc -lut 4
 opt_clean
-read_verilog -lib syn/rf_cells.v
 techmap -map syn/rf_map.v
 opt_clean -purge
 stat

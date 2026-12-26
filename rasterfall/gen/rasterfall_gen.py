@@ -111,8 +111,9 @@ def gen_tile(t, cells):
     mask = (1 << t.nbits) - 1
     w("// ---- tile kind %s: %d configuration bits in %d words, %d multiplexers" %
       (k, t.nbits, nw, len(t.muxes)))
-    w("module rf_tile_%s #(\n\tparameter BAKED = 0,\n\tparameter [%d:0] CFG = %d'd0\n) (\n%s\n);" %
-      (k, nb - 1, nb, ",\n".join(ports)))
+    ramp = ",\n\tparameter [4095:0] RAM_INIT = 4096'd0" if k == "ram_lo" else ""
+    w("module rf_tile_%s #(\n\tparameter BAKED = 0,\n\tparameter [%d:0] CFG = %d'd0%s\n) (\n%s\n);" %
+      (k, nb - 1, nb, ramp, ",\n".join(ports)))
     w("\tlocalparam [%d:0] MASK = %d'h%X;" % (nb - 1, nb, mask))
     w("\twire [%d:0] cfg;" % (nb - 1))
     # configuration storage and readback
@@ -190,7 +191,7 @@ def gen_tile(t, cells):
         w("\tassign {n_do3, n_do2, n_do1, n_do0} = dout[3:0];")
         w("\tassign do_hi = dout[7:4];")
         addr = ", ".join("n_addr%d" % i for i in range(8, -1, -1))
-        w("\trf_ram ram (.clk(ramcfg ? cfg_clk : rclk), .en(hi_en & enable), .we(n_we), .addr({%s}), "
+        w("\trf_ram #(.INIT(RAM_INIT)) ram (.clk(ramcfg ? cfg_clk : rclk), .en(hi_en & enable), .we(n_we), .addr({%s}), "
           ".di(hi_di), .dout(dout), .ramcfg(ramcfg), .cfg_we(ram_cfg_we), .cfg_addr(ram_cfg_addr), "
           ".cfg_wdata(ram_cfg_wdata), .cfg_re(ram_cfg_re), .cfg_rdata(ram_cfg_rdata), "
           ".cfg_busy(ram_cfg_busy));" % addr)
@@ -223,8 +224,11 @@ def gen_core(a, g):
     w = L.append
     w(HEADER)
     w("`default_nettype none\n")
-    w("module rasterfall_core_%s #(\n\tparameter BAKED = 0,\n\tparameter [%d:0] RF_CFG = %d'd0\n) (" %
-      (g, len(tiles) * A.BITS_PER_TILE - 1, len(tiles) * A.BITS_PER_TILE))
+    nrb = max(1, a.ram_blocks)
+    w("module rasterfall_core_%s #(\n\tparameter BAKED = 0,\n\tparameter [%d:0] RF_CFG = %d'd0,"
+      "\n\t// initial RAM contents for baked builds (block b at [4096*b +: 4096])"
+      "\n\tparameter [%d:0] RF_RAMINIT = %d'd0\n) (" %
+      (g, len(tiles) * A.BITS_PER_TILE - 1, len(tiles) * A.BITS_PER_TILE, nrb * 4096 - 1, nrb * 4096))
     w("""\tinput wire cfg_clk,
 \tinput wire cfg_we,
 \tinput wire [15:0] cfg_addr,
@@ -286,8 +290,9 @@ def gen_core(a, g):
         elif t.kind == "ram_hi":
             b = (y - 2) // 2
             conn += [".di_out(ram%d_di)" % b, ".en_out(ram%d_en)" % b, ".do_in(ram%d_dohi)" % b]
-        w("\trf_tile_%s #(.BAKED(BAKED), .CFG(RF_CFG[%d +: %d])) %s (\n\t\t%s);" %
-          (t.kind, tidx[t.name] * A.BITS_PER_TILE, nwords(t) * 32, t.name, ",\n\t\t".join(conn)))
+        rp = ", .RAM_INIT(RF_RAMINIT[%d +: 4096])" % (((y - 1) // 2) * 4096) if t.kind == "ram_lo" else ""
+        w("\trf_tile_%s #(.BAKED(BAKED), .CFG(RF_CFG[%d +: %d])%s) %s (\n\t\t%s);" %
+          (t.kind, tidx[t.name] * A.BITS_PER_TILE, nwords(t) * 32, rp, t.name, ",\n\t\t".join(conn)))
     w("\talways @(*) begin\n\t\tcase (cfg_raddr[15:4])")
     for t in tiles:
         w("\t\t12'h0%X%X: cfg_rdata = rd_%s;" % (t.x, t.y, t.name))

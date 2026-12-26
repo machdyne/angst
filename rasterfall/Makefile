@@ -16,7 +16,14 @@
 #   make datasheet
 
 GEOMS   = r2x2 r4x4 full
-DESIGNS = counter comb lfsr
+DESIGNS = counter comb lfsr addsub count24 add12 ram16 ramtest tristate
+# designs checked by simulation only (a full 512-word RAM is too large for
+# the bounded proof; ram16 proves the RAM path formally; the miter does not
+# take inout pins)
+NOEQUIV = ramtest tristate
+# designs with a memory: shorter proof (30 cycles of ram16 take ~7 min)
+SHORTEQUIV = ram16
+SHORTDEPTH = 12
 ALLDESIGNS = $(DESIGNS) blink
 B       = build
 CELLS  ?= std
@@ -51,7 +58,7 @@ $(B)/rtl/rasterfall_fabric_%.v $(B)/rtl/rasterfall_core_%.v $(B)/rtl/masks_%.hex
 	python3 gen/rasterfall_gen.py --cells std $* $(B)/rtl
 
 # ---------------------------------------------------------------- tests
-test: test-cfg test-designs test-emu-a test-emu-nopins test-cells
+test: test-cfg test-designs test-pcf test-emu-a test-emu-nopins test-cells
 
 # build A without user pins (Mozart): blink image over UART, LED follows q[1]
 test-emu-nopins: rtl $(B)/designs/blink.json
@@ -61,7 +68,7 @@ test-emu-nopins: rtl $(B)/designs/blink.json
 	  -DCFGHEX=\"$(B)/designs/blink_r2x2.cfg.hex\" -o $(B)/tb_nopins.vvp sim/tb_emu_nopins.v \
 	  syn/ecp5/rasterfall_emu_top.v rtl/emu/rasterfall_uart.v $(PRIMS) $(B)/rtl/rasterfall_core_r2x2.v \
 	  $(B)/rtl/rasterfall_fabric_r2x2.v
-	vvp -n $(B)/tb_nopins.vvp | grep -E "PASS|FAIL"
+	r=$$(vvp -n $(B)/tb_nopins.vvp | grep -E "PASS|FAIL"); echo "$$r"; echo "$$r" | grep -q "^PASS"
 
 # formal equivalence of the std and custom tile implementations
 test-cells: rtl
@@ -72,9 +79,9 @@ test-cfg: $(foreach g,$(GEOMS),$(B)/rtl/rasterfall_fabric_$(g).v)
 	  set -- `python3 -c "import sys;sys.path.insert(0,'gen');import arch;a=arch.by_name('$$g');print('0x%08X'%a.geometry_word(),a.ram_blocks,len(a.io_order()))"`; \
 	  iverilog -g2005 $(IVFLAGS) -DFABRIC=rasterfall_fabric_$$g -DMASKS=\"$(B)/rtl/masks_$$g.hex\" -DGEOM=32\'h$${1#0x} -DNRAM=$$2 -DNIO=$$3 \
 	    -o $(B)/tb_cfg_$$g sim/tb_cfg.v $(PRIMS) $(B)/rtl/rasterfall_core_$$g.v $(B)/rtl/rasterfall_fabric_$$g.v || exit 1; \
-	  vvp -n $(B)/tb_cfg_$$g | grep -E "PASS|FAIL"; done
+	  r=$$(vvp -n $(B)/tb_cfg_$$g | grep -E "PASS|FAIL"); echo "$$r"; echo "$$r" | grep -q "^PASS" || exit 1; done
 
-$(B)/designs/%.json: sim/designs/%.v syn/synth_rasterfall.ys syn/rf_map.v syn/rf_cells.v
+$(B)/designs/%.json: sim/designs/%.v syn/synth_rasterfall.ys syn/rf_map.v syn/rf_arith.v syn/rf_brams.txt syn/rf_brams_map.v syn/rf_cells.v
 	@mkdir -p $(B)/designs
 	yosys -q -l $(B)/designs/$*.ylog -p "read_verilog $<; hierarchy -top $*; script syn/synth_rasterfall.ys; write_json $@" > /dev/null
 
@@ -88,8 +95,10 @@ test-designs: rtl $(foreach d,$(DESIGNS),$(B)/designs/$(d)_full.bin)
 	@for d in $(DESIGNS); do p=$(B)/designs/$${d}_full; \
 	  python3 tools/rf_mktb.py $$p $(CYCLES) > $$p.tb.v && \
 	  iverilog -g2005 $(IVFLAGS) -o $$p.vvp $$p.tb.v sim/designs/$$d.v $(PRIMS) $(B)/rtl/rasterfall_core_full.v $(B)/rtl/rasterfall_fabric_full.v && \
-	  vvp -n $$p.vvp | grep -E "PASS|FAIL" || exit 1; \
-	  CELLS=$(CELLS) tools/rf_equiv.sh sim/designs/$$d.v $$d full $$p $(DEPTH) || { echo "EQUIV $$d FAILED"; exit 1; }; done
+	  r=$$(vvp -n $$p.vvp | grep -E "PASS|FAIL"); echo "$$r"; echo "$$r" | grep -q "^PASS" || exit 1; \
+	  case " $(NOEQUIV) " in *" $$d "*) echo "EQUIV $$d skipped (simulation only)"; continue;; esac; \
+	  dd=$(DEPTH); case " $(SHORTEQUIV) " in *" $$d "*) dd=$(SHORTDEPTH);; esac; \
+	  CELLS=$(CELLS) tools/rf_equiv.sh sim/designs/$$d.v $$d full $$p $$dd || { echo "EQUIV $$d FAILED"; exit 1; }; done
 
 test-emu-a: rtl $(B)/designs/counter_r4x4.bin
 	CELLS=$(CELLS) sim/run_emu_a.sh $(B)
@@ -148,6 +157,13 @@ UTIL ?= 70
 ASIC_CELLS ?= std
 asic-tile: rtl
 	DROUTE=$(DROUTE) asic/run_tile.sh $(KIND) $(UTIL) $(ASIC_CELLS)
+# I/O options from the pcf (-pullup / -schmitt) end up in the right bits
+test-pcf: $(B)/designs/counter.json
+	python3 tools/rf_pnr.py --geom full --json $< --top counter --pcf sim/pcf/counter_opts.pcf \
+	  --out $(B)/designs/counter_opts > /dev/null
+	python3 tools/rf_check_io.py $(B)/designs/counter_opts sim/pcf/counter_opts.pcf
+.PHONY: test-pcf
+
 .PHONY: asic-tile
 
 # configuration-port test with the GF180MCU RAM wrapper (byte-wide macro,

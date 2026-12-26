@@ -34,7 +34,8 @@ def main():
     for base, p in sorted(ports.items()):
         bits = p["bits"]
         width = 1 if None in bits else max(bits) + 1
-        decl.append("\t%s wire [%d:0] %s" % ("input" if p["dir"] == "input" else "output", width - 1, base))
+        decl.append("\t%s wire [%d:0] %s" % (p["dir"] if p["dir"] in ("input", "inout") else "output",
+                                              width - 1, base))
     w("module %s (\n%s\n);" % (name or ("baked_" + top), ",\n".join(decl)))
     w('`include "%s.bits.v"' % os.path.abspath(prefix))
     w("\twire [%d:0] pad_in, pad_out, pad_oe, pad_pu, pad_st;" % (nio - 1))
@@ -45,16 +46,22 @@ def main():
             used.add(io)
             if p["dir"] == "input":
                 w("\tassign pad_in[%d] = %s;" % (io, s))
+            elif p["dir"] == "inout":
+                w("\tassign %s = pad_oe[%d] ? pad_out[%d] : 1'bz;" % (s, io, io))
+                w("\tassign pad_in[%d] = %s;" % (io, s))
             else:
                 w("\tassign %s = pad_out[%d];" % (s, io))
     for io in range(nio):
         if io not in used:
             w("\tassign pad_in[%d] = 1'b0;" % io)
-    w("\trasterfall_core_%s #(.BAKED(1), .RF_CFG(RF_CFG)) core (.cfg_clk(1'b0), .cfg_we(1'b0), .cfg_addr(16'd0),"
+    nrb = max(1, a.ram_blocks)
+    w("\trasterfall_core_%s #(.BAKED(1), .RF_CFG(RF_CFG), .RF_RAMINIT(RF_RAMINIT)) core (.cfg_clk(1'b0),"
+      " .cfg_we(1'b0), .cfg_addr(16'd0),"
       " .cfg_wdata(32'd0), .cfg_raddr(16'd0), .cfg_rdata(), .gsr(1'b0), .enable(1'b1), .ramcfg(1'b0),"
-      " .ram_cfg_we(%d'd0), .ram_cfg_addr(7'd0), .ram_cfg_wdata(32'd0), .ram_cfg_rdata(),"
+      " .ram_cfg_we(%d'd0), .ram_cfg_re(%d'd0), .ram_cfg_busy(), .ram_cfg_addr(7'd0), .ram_cfg_wdata(32'd0),"
+      " .ram_cfg_rdata(),"
       " .clk_int(1'b0), .pad_in(pad_in), .pad_out(pad_out), .pad_oe(pad_oe), .pad_pu(pad_pu), .pad_st(pad_st));" %
-      (g, max(1, a.ram_blocks)))
+      (g, nrb, nrb))
     w("endmodule")
     print("\n".join(L))
 

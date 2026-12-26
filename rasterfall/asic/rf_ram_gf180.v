@@ -16,7 +16,11 @@
 
 `default_nettype none
 
-module rf_ram (
+module rf_ram #(
+	// accepted for port compatibility; the SRAM macro has no initial
+	// contents (it is loaded through the configuration port)
+	parameter [4095:0] INIT = 4096'd0
+) (
 	input wire clk,
 	input wire en,
 	input wire we,

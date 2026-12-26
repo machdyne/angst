@@ -50,3 +50,8 @@ module rf_adffe (D, C, R, E, Q);
 	localparam VAL = _TECHMAP_CELLTYPE_ == "$_DFFE_PP1P_" || _TECHMAP_CELLTYPE_ == "$_DFFE_NP1P_";
 	RF_FF #(.CLK_INV(INV), .HAS_SR(1), .SR_ASYNC(1), .SR_VALUE(VAL)) _TECHMAP_REPLACE_ (.D(D), .CLK(C), .CE(E), .SR(R), .Q(Q));
 endmodule
+
+// tri-state driver of an inout pin -> RF_TBUF (rf_pnr: I/O tile O and OE)
+module \$_TBUF_ (input A, input E, output Y);
+	RF_TBUF _TECHMAP_REPLACE_ (.A(A), .E(E), .Y(Y));
+endmodule

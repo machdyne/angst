@@ -6,31 +6,40 @@ toolchain. Configuration lives in external SPI memory and is CRC-checked,
 read back and repaired in the background. Part of Angst, Lone
 Semiconductor's family of long-lived silicon.
 
-Status: **draft datasheet rev. 0.2 (the specification); first
-implementation.** The fabric RTL is generated, and test designs pass the
-whole flow (synthesis, place and route, image, load through the
-configuration port) in simulation and in bounded formal equivalence checks.
-**First hardware result (2026-12-22, Mozart ML1 v1):** the r2x2 fabric
-was loaded over UART, read back with a matching CFGCRC, enabled, and the
-`blink` counter ran at the expected 11.4 Hz (read with `--watch`).
+Status: **draft datasheet rev. 0.5 (the specification); toolchain with
+carry chains, RAM blocks, tri-state pins and a timing estimate; GF180MCU
+trials.** The fabric RTL is generated, and nine test designs pass the whole
+flow (synthesis, place and route, image, load through the configuration
+port) in simulation, seven of them also in bounded formal equivalence
+checks. **First hardware result (2026-12-22, Mozart ML1 v1):** the r2x2
+fabric was loaded over UART, read back with a matching CFGCRC, enabled,
+and the `blink` counter ran at the expected 11.4 Hz (read with `--watch`).
+GF180MCU: the full fabric with latch configuration rows fits a 3.25 x 3.15
+mm block (wafer.space 1x1 core 12.92 mm²), a quarter-size fabric is fully
+routed with no design-rule violations, typical designs about 35-70 MHz
+(preliminary).
 
 ## Layout
 
 ```
 gen/arch.py               architecture description (single source of truth)
 gen/rasterfall_gen.py     generator: tile modules (--cells std|custom), grid, fabric
-rtl/prims/rf_prims.v      hand-written primitives: mux, logic cell, RAM
+rtl/prims/rf_prims.v      hand-written primitives: mux, logic cell
+rtl/prims/rf_ram.v        RAM block (behavioural; asic/rf_ram_gf180.v on GF180MCU)
 rtl/prims/rfc_models.v    custom cells: configuration bit row, transmission-gate mux
 rtl/emu/rasterfall_uart.v UART bridge for emulation build A
 syn/                      Yosys script, techmap and user primitives (RF_*)
 syn/ecp5/                 emulation top for ECP5, board files
-tools/rf_pnr.py           pack, place, route, image (.bin, .cfg.hex, .bits.v)
+tools/rf_pnr.py           pack, place, route, image (.bin, .cfg.hex, .ram.hex, .bits.v)
+tools/rf_timing.py        timing estimate of the routed design (rf_pnr report)
+tools/rf_check_io.py      I/O option bits vs. pcf (make test-pcf)
 tools/rf_mktb.py          test bench: image vs. original design
 tools/rf_mkbaked.py       fabric with the image as constants (build B, formal)
 tools/rf_equiv.sh         bounded formal equivalence (Yosys SAT)
 tools/rf_cells_equiv.sh   std = custom proof for every tile kind
 tools/rasterfall_load.py  host loader for build A (pyserial)
 sim/                      configuration-port test, test designs, build A test
+asic/                     GF180MCU trials: tile/fabric P&R, timing, RAM wrapper, latch rows
 doc/datasheet/            draft datasheet = specification
 ```
 
@@ -52,12 +61,55 @@ A design by hand:
     python3 tools/rf_pnr.py --geom full --json my.json --top my --pcf my.pcf --out my
     # -> my.bin (image), my.rpt (report)
 
-Pin constraints: `set_io <port>[<bit>] IO<n>`. Design clocks must be on a
+Pin constraints: `set_io [-pullup yes|no] [-schmitt yes|no] <port>[<bit>]
+IO<n>` (the options set the I/O tile's pull-up and Schmitt-trigger bits;
+`make test-pcf` checks them). Design clocks must be on a
 GCLK pin (full: IO28 = GCLK0, IO12 = GCLK1); rf_pnr places them there if
 unconstrained.
 
-Not yet supported by the toolchain: carry-chain inference, RAM blocks
-(both are in the fabric RTL), timing analysis.
+Carry chains: Yosys maps adders, subtractors and comparators of 3 bits or
+more to RF_CARRY + sum LUT pairs (`syn/rf_arith.v`); rf_pnr packs each chain
+into consecutive cells from cell 0 of a tile up the column (operands on
+pins I1/I2, carry into I3), adds an injection cell for a carry-in signal
+and an output cell for a carry-out used by logic, and moves chains as
+blocks during placement. Test designs `addsub`, `count24` and `add12`
+(chain across a tile boundary, proven for every input value). A 24-bit
+counter's critical path: 8 LUT levels without carry (~70 ns typical), 1
+LUT level + 23 carry steps with it (~27 ns).
+
+RAM blocks: Yosys maps memories (up to 512 x 8, one read/write port) to
+RF_RAM512X8 with `memory_libmap` (`syn/rf_brams.txt`, `syn/rf_brams_map.v`);
+rf_pnr places them on the four RAM blocks and writes their initial
+contents as image records after the tile words (`.ram.hex` for the test
+benches; `RF_RAMINIT` in `.bits.v` for baked builds). The loader sets
+CONTROL.RAMCFG for those records. Test designs `ram16` (proven formally,
+12 cycles) and `ramtest` (all 512 words, simulation only: too large for
+the bounded proof).
+
+Formal checks: registers without an initial value in the original design
+(undefined there, so any fabric value is allowed) start at 0 on both
+sides; memories are mapped to registers. Test benches treat an undefined
+reference output bit as don't-care.
+
+Timing: rf_pnr ends its report (`.rpt`) with a timing estimate of the
+routed design (`tools/rf_timing.py`): worst register-to-register path and
+f_max, worst input-to-output path, at the typical and slow corners, with
+the critical path. The delays are the per-arc numbers measured on the
+routed GF180MCU tile (pads not included; RAM block delays assumed). Example:
+count24 register to register 32.7 / 66.3 ns, f_max 31 / 15 MHz, critical
+path FF -> carry chain (23 cells) -> FF. rf_pnr output is reproducible
+(same input and seed, same image).
+
+Bidirectional pins: `inout` ports with tri-state drivers (`assign pin = oe
+? d : 1'bz;`, open drain as `assign sda = low ? 1'b0 : 1'bz;`) map to
+RF_TBUF (Yosys `tribuf`); rf_pnr routes the data and enable to the I/O
+tile's O and OE, and the pin's input to the logic that reads it. Only
+top-level pins can be tri-state. Test design `tristate` (simulation with a
+modelled bus: weak pull-up, random external driver; the bounded proof does
+not take inout pins).
+
+Not yet supported by the toolchain: global buffers from logic,
+timing-driven placement.
 
 ## Timing (preliminary)
 
@@ -71,7 +123,10 @@ timed. Typical / slow: single hop 1.8 / 3.7 ns, quad hop (four tiles) 2.8
 flip-flop -> LUT -> flip-flop in one tile 7.9 / 16.0 ns, 8-cell carry 6.3 /
 12.8 ns; typical designs about 35-70 MHz. The tile flow loads tile outputs
 with the inter-tile wires so they get proper drivers (+0.7 % area). Table
-in the datasheet, section "Switching characteristics".
+in the datasheet, section "Switching characteristics". Experiment: a
+fanout limit of 20 instead of 10 in the tile flow (`RF_FANOUT=20`) gives
+3.5 % less area and mixed delays (clock -> wire 4.9 ns, single hop 2.2 ns,
+typical path about 2 % faster); the default stays 10.
 
 ## Package and COB module
 

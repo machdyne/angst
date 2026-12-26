@@ -19,7 +19,10 @@
 // the port (clk is then the configuration clock): 32-bit words, byte i of
 // word w = RAM address 4w+i; cfg_rdata is the word at the cfg_addr of the
 // previous clock. The user port is idle meanwhile; dout holds during writes.
-module rf_ram (
+module rf_ram #(
+	// initial contents (baked builds and simulation): byte i at INIT[8*i +: 8]
+	parameter [4095:0] INIT = 4096'd0
+) (
 	input wire clk,
 	input wire en,
 	input wire we,
@@ -59,7 +62,12 @@ module rf_ram (
 	assign cfg_rdata = q;
 	assign cfg_busy = 1'b0;	// one-clock word access, never busy
 
-	initial begin q = 32'd0; bsel = 2'd0; end
+	integer i;
+	initial begin
+		q = 32'd0; bsel = 2'd0;
+		for (i = 0; i < 128; i = i + 1)
+			mem[i] = INIT[32 * i +: 32];
+	end
 endmodule
 
 `default_nettype wire

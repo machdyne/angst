@@ -518,9 +518,13 @@ images:
 \end{tabularx}
 \end{center}
 Records allow sparse images (unused tiles can be omitted only if their
-words are known to be 0, so images normally contain every tile word). The
-image never writes \reg{CONTROL}; the loader enables the fabric itself
-after a successful check.
+words are known to be 0, so images normally contain every tile word).
+Initial RAM contents follow the tile records, one record of 128 words per
+used RAM block; the loader sets \reg{CONTROL.RAMCFG} while it writes or
+reads back a record in 0x1000--0x11FF. CFGCRC covers the tile words only
+(the design may change RAM contents). The image never writes
+\reg{CONTROL}; the loader enables the fabric itself after a successful
+check.
 
 % =====================================================================
 \section{Stand-alone device: loader}
@@ -693,16 +697,43 @@ Loading & over I\textsuperscript{2}C/Sechs, through Einfall, or over UART on the
 \textbf{Cell} & \textbf{Description} \\
 \midrule
 \texttt{RF\_LUT4} & I0--I3 $\rightarrow$ O; parameter \texttt{INIT}[15:0] \\
-\texttt{RF\_CARRY} & I0, I1, CI $\rightarrow$ CO = MAJ; must share I0/I1 with the LUT's I1/I2 in the same cell \\
+\texttt{RF\_CARRY} & I1, I2, CI $\rightarrow$ CO = MAJ(I1, I2, CI); shares I1/I2 with the LUT of its cell, whose I3 is CI \\
 \texttt{RF\_FF} & D, CLK, CE, SR $\rightarrow$ Q; parameters \texttt{SR\_VALUE}, \texttt{SR\_ASYNC} \\
 \texttt{RF\_IO} & PAD, O, OE $\rightarrow$ I; parameters for pull, Schmitt, drive \\
+\texttt{RF\_TBUF} & A, E $\rightarrow$ Y = E ? A : Z; Y must be a top-level pin (from Yosys \texttt{tribuf}) \\
 \texttt{RF\_RAM512X8} & RAM block (Section~\ref{sec:ram}); parameter \texttt{INIT} \\
 \texttt{RF\_GBUF} & signal $\rightarrow$ global network \\
 \bottomrule
 \end{tabularx}
 \end{center}
 Packing rules: a flip-flop's D comes from the LUT of its own cell; the
-flip-flops of a tile share CLK, CE and SR.
+flip-flops of a tile share CLK, CE and SR. A carry chain occupies
+consecutive cells from cell 0 of a logic tile on into the logic tiles
+above; its first carry-in is 0, 1 or, through one extra injection cell, a
+signal; a carry-out used by other logic leaves through one extra cell
+whose LUT passes I3 (the carry) to its output. Yosys maps adders,
+subtractors and comparators of 3 bits or more to chains
+(\texttt{syn/rf\_arith.v}).
+
+Yosys maps memories to \texttt{RF\_RAM512X8} with
+\texttt{memory\_libmap} (\texttt{syn/rf\_brams.txt}): up to 512 words
+of 8 bits, one read/write port, EN gating both, DO holding during a write,
+initial contents from the design. \texttt{rf\_pnr} places memories on the
+RAM blocks, routes ADDR/WE to the lower and DI/EN to the upper tile of a
+block, and writes the contents into the image.
+\texttt{rf\_pnr} implements \texttt{RF\_LUT4}, \texttt{RF\_CARRY},
+\texttt{RF\_FF} and \texttt{RF\_RAM512X8}; pull-up and Schmitt
+trigger come from the pin constraints (\texttt{set\_io -pullup yes
+-schmitt yes} \textit{port} \texttt{IO}\textit{n});
+tri-state drivers on top-level pins (\texttt{inout}, open drain) map to
+\texttt{RF\_TBUF}, whose data and enable drive the I/O tile's O and OE;
+\texttt{RF\_GBUF} comes next. Its report ends with a timing estimate of
+the routed design from the delays in Section~\ref{sec:timing}: worst
+register-to-register path and $f_{max}$, worst input-to-output path, at the
+typical and slow corners, with the critical path (pads not included).
+Output is reproducible: the same netlist and seed give the same image. With the carry chain, a 24-bit counter's
+critical path drops from 8 LUT levels (about 70\,ns typical) to one LUT
+level plus 23 carry steps (about 27\,ns).
 
 \subsection{Generator and cell options}
 One architecture description, in a single small program
@@ -913,7 +944,9 @@ changes); std and custom cell options; equivalence proof between them. \\
 place-and-route results; configuration port \texttt{cfg\_ready} /
 \texttt{cfg\_rvalid} follow the RAM (byte-wide SRAM macro); tile writes
 registered with a recovery clock; latch rows from standard cells;
-preliminary switching characteristics. \\
+preliminary switching characteristics; carry chains and RAM blocks in
+the toolchain; RAM contents in images; timing estimate in the
+place-and-route report; I/O options from pin constraints; tri-state pins. \\
 \bottomrule
 \end{tabularx}
 \end{center}

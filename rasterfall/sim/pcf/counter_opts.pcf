@@ -1,0 +1,6 @@
+# I/O option test (make test-pcf): pull-up on en and rst, Schmitt on clk
+set_io -pullup yes en IO3
+set_io -pullup yes -schmitt no rst IO4
+set_io -schmitt yes clk IO28
+set_io -pullup yes q[1] IO11
+set_io q[0] IO10

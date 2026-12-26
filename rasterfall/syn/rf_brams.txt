@@ -1,0 +1,16 @@
+# Copyright (c) 2026 Lone Dynamics Corporation. All rights reserved.
+# Angst is released under the LDOL; see LICENSE.md.
+#
+# Yosys memory_libmap library: the Rasterfall RAM block (512 x 8, one
+# read/write port, EN gates both, DO holds during a write).
+ram block $__RF_RAM512X8_ {
+	abits 9;
+	width 8;
+	cost 64;
+	init no_undef;
+	port srsw "A" {
+		clock anyedge;
+		clken;
+		rdwr no_change;
+	}
+}

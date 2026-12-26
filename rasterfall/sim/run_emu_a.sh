@@ -19,4 +19,4 @@ iverilog -g2005 -DRF_NIO=$NIO -DRF_GCLK0=$G0 -DRF_FABRIC=rasterfall_fabric_r4x4 
   -DCFGHEX=\"$B/designs/counter_r4x4.cfg.hex\" -DIO_EN=$EN -DIO_RST=$RST -DQBITS="$QB" \
   -o $B/tb_emu_a.vvp sim/tb_emu_a.v syn/ecp5/rasterfall_emu_top.v rtl/emu/rasterfall_uart.v \
   sim/designs/counter.v rtl/prims/rf_prims.v rtl/prims/rf_ram.v rtl/prims/rfc_models.v $B/rtl/rasterfall_tiles_${CELLS:-std}.v $B/rtl/rasterfall_core_r4x4.v $B/rtl/rasterfall_fabric_r4x4.v
-vvp -n $B/tb_emu_a.vvp | grep -E "PASS|FAIL"
+r=$(vvp -n $B/tb_emu_a.vvp | grep -E "PASS|FAIL"); echo "$r"; echo "$r" | grep -q "^PASS"
